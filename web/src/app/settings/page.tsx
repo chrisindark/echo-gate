@@ -235,7 +235,7 @@ export default function SettingsPage() {
                     >
                       Cloud SaaS
                     </Badge>
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-success-surface text-success border border-success-border">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                       Automated Isolation
                     </span>
@@ -280,7 +280,7 @@ export default function SettingsPage() {
             {/* Feature Highlights Grid */}
             <div className="relative grid grid-cols-1 md:grid-cols-3 gap-3 pt-4 border-t border-border/50">
               <div className="flex items-start gap-3 p-3.5 rounded-xl bg-muted/30 border border-border/50 text-xs transition-colors hover:bg-muted/40">
-                <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-500 shrink-0">
+                <div className="p-1.5 rounded-lg bg-success-surface text-success shrink-0">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
@@ -295,7 +295,7 @@ export default function SettingsPage() {
               </div>
 
               <div className="flex items-start gap-3 p-3.5 rounded-xl bg-muted/30 border border-border/50 text-xs transition-colors hover:bg-muted/40">
-                <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-500 shrink-0">
+                <div className="p-1.5 rounded-lg bg-info-surface text-info shrink-0">
                   <KeyRound className="w-4 h-4" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
@@ -313,7 +313,7 @@ export default function SettingsPage() {
               </div>
 
               <div className="flex items-start gap-3 p-3.5 rounded-xl bg-muted/30 border border-border/50 text-xs transition-colors hover:bg-muted/40">
-                <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-500 shrink-0">
+                <div className="p-1.5 rounded-lg bg-violet-surface text-violet shrink-0">
                   <RefreshCw className="w-4 h-4" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
@@ -332,7 +332,7 @@ export default function SettingsPage() {
           <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-br from-card via-card to-amber-500/[0.03] p-6 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-4">
-                <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-500 border border-amber-500/20 shadow-xs shrink-0 flex items-center justify-center">
+                <div className="p-3 rounded-2xl bg-warning-surface text-warning border border-warning-border shadow-xs shrink-0 flex items-center justify-center">
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
@@ -393,7 +393,7 @@ export default function SettingsPage() {
               <Card size="3" className="p-6 border-border/80 space-y-6">
                 <div className="flex items-center justify-between pb-4 border-b border-border/50">
                   <div className="flex items-center gap-2">
-                    <Shield className="w-5 h-5 text-emerald-500" />
+                    <Shield className="w-5 h-5 text-success" />
                     <Heading size="4">Browser Authentication</Heading>
                   </div>
                   <Badge
@@ -448,7 +448,7 @@ export default function SettingsPage() {
                         title="Copy to clipboard"
                       >
                         {copied ? (
-                          <Check className="w-4 h-4 text-emerald-500" />
+                          <Check className="w-4 h-4 text-success" />
                         ) : (
                           <Copy className="w-4 h-4" />
                         )}
@@ -557,7 +557,7 @@ export default function SettingsPage() {
                   >
                     {saved ? (
                       <>
-                        <Check className="w-4 h-4 text-emerald-300" />
+                        <Check className="w-4 h-4 text-success" />
                         <span>Saved Successfully</span>
                       </>
                     ) : (

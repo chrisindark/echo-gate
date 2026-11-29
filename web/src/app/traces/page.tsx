@@ -220,7 +220,7 @@ export default function TracesPage() {
             <Text size="1" color="gray" weight="medium">
               Cache Hit Rate
             </Text>
-            <div className="text-xl font-bold text-emerald-500 mt-0.5">
+            <div className="text-xl font-bold text-success mt-0.5">
               {hitRate}%
             </div>
           </Card>
@@ -228,7 +228,7 @@ export default function TracesPage() {
             <Text size="1" color="gray" weight="medium">
               Avg Latency
             </Text>
-            <div className="text-xl font-bold text-blue-500 mt-0.5">
+            <div className="text-xl font-bold text-info mt-0.5">
               {avgLatency}ms
             </div>
           </Card>
@@ -236,7 +236,7 @@ export default function TracesPage() {
             <Text size="1" color="gray" weight="medium">
               Slow Requests (&gt;1s)
             </Text>
-            <div className="text-xl font-bold text-amber-500 mt-0.5">
+            <div className="text-xl font-bold text-warning mt-0.5">
               {slowCount}
             </div>
           </Card>
@@ -244,7 +244,7 @@ export default function TracesPage() {
             <Text size="1" color="gray" weight="medium">
               Errors / False Positives
             </Text>
-            <div className="text-xl font-bold text-red-500 mt-0.5">
+            <div className="text-xl font-bold text-danger mt-0.5">
               {errorCount}
             </div>
           </Card>
@@ -396,7 +396,7 @@ export default function TracesPage() {
               className={cn(
                 'px-2.5 py-1 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5',
                 errorsOnly
-                  ? 'bg-red-500/10 border-red-500/40 text-red-500 font-semibold'
+                  ? 'bg-danger-surface border-danger-border text-danger font-semibold'
                   : 'border-border/60 text-muted-foreground hover:text-foreground'
               )}
             >
@@ -412,7 +412,7 @@ export default function TracesPage() {
               className={cn(
                 'px-2.5 py-1 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5',
                 falsePositivesOnly
-                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500 font-semibold'
+                  ? 'bg-warning-surface border-warning-border text-warning font-semibold'
                   : 'border-border/60 text-muted-foreground hover:text-foreground'
               )}
             >
@@ -430,9 +430,9 @@ export default function TracesPage() {
               <div className="text-sm">Loading request traces...</div>
             </div>
           ) : error ? (
-            <div className="py-16 text-center text-red-500 space-y-2">
+            <div className="py-16 text-center text-danger space-y-2">
               <div className="text-sm font-medium">Failed to load traces</div>
-              <div className="text-xs text-red-400">{error}</div>
+              <div className="text-xs text-danger">{error}</div>
               <button
                 onClick={() => {
                   setLoading(true);
@@ -487,22 +487,22 @@ export default function TracesPage() {
                   {traces.map((trace) => {
                     const routingBadgeColor =
                       trace.routing_decision === 'REDIS_EXACT'
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
+                        ? 'border-success-border bg-success-surface text-success'
                         : trace.routing_decision === 'QDRANT_EXACT'
-                          ? 'border-blue-500/40 bg-blue-500/10 text-blue-500'
+                          ? 'border-info-border bg-info-surface text-info'
                           : trace.routing_decision === 'QDRANT_SEMANTIC'
-                            ? 'border-purple-500/40 bg-purple-500/10 text-purple-500'
-                            : 'border-amber-500/40 bg-amber-500/10 text-amber-500';
+                            ? 'border-violet-border bg-violet-surface text-violet'
+                            : 'border-warning-border bg-warning-surface text-warning';
 
                     const latency = trace.latency_ms || 0;
                     const latencyBadgeColor =
                       latency < 100
-                        ? 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20'
+                        ? 'text-success bg-success-surface border-success-border'
                         : latency < 1000
-                          ? 'text-blue-500 bg-blue-500/10 border-blue-500/20'
+                          ? 'text-info bg-info-surface border-info-border'
                           : latency < 3000
-                            ? 'text-amber-500 bg-amber-500/10 border-amber-500/20'
-                            : 'text-red-500 bg-red-500/10 border-red-500/20';
+                            ? 'text-warning bg-warning-surface border-warning-border'
+                            : 'text-danger bg-danger-surface border-danger-border';
 
                     const isSelected = selectedTrace?.id === trace.id;
 
@@ -578,14 +578,14 @@ export default function TracesPage() {
                         {/* Cache vs Provider snippet */}
                         <td className="py-3.5 px-4 whitespace-nowrap font-mono text-[11px] text-muted-foreground">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-emerald-500">
+                            <span className="text-success">
                               ⚡
                               {trace.cache_lookup_latency_ms !== null
                                 ? `${trace.cache_lookup_latency_ms}ms`
                                 : '—'}
                             </span>
                             <span className="text-muted-foreground/60">/</span>
-                            <span className="text-amber-500">
+                            <span className="text-warning">
                               ☁
                               {trace.provider_latency_ms !== null
                                 ? `${trace.provider_latency_ms}ms`
@@ -597,16 +597,16 @@ export default function TracesPage() {
                         {/* Judge / Evaluator */}
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           {trace.is_false_positive ? (
-                            <span className="px-1.5 py-0.5 rounded bg-red-500/10 text-red-500 border border-red-500/20 text-[10px] font-semibold flex items-center gap-1 w-fit">
+                            <span className="px-1.5 py-0.5 rounded bg-danger-surface text-danger border border-danger-border text-[10px] font-semibold flex items-center gap-1 w-fit">
                               <AlertTriangle className="w-3 h-3" /> False Pos
                             </span>
                           ) : trace.error_message ? (
-                            <span className="px-1.5 py-0.5 rounded bg-red-500/10 text-red-500 border border-red-500/20 text-[10px] font-semibold flex items-center gap-1 w-fit">
+                            <span className="px-1.5 py-0.5 rounded bg-danger-surface text-danger border border-danger-border text-[10px] font-semibold flex items-center gap-1 w-fit">
                               <AlertCircle className="w-3 h-3" /> Error
                             </span>
                           ) : trace.llm_relevance_score !== null &&
                             trace.llm_relevance_score !== undefined ? (
-                            <span className="text-[11px] font-mono text-emerald-500 font-semibold">
+                            <span className="text-[11px] font-mono text-success font-semibold">
                               ★ {trace.llm_relevance_score.toFixed(1)}/5
                             </span>
                           ) : (

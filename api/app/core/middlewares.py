@@ -168,6 +168,7 @@ class TenantContextMiddleware:
         api_key = api_key_from_headers(headers)
         tenant_id: str | None = None
         user_id: str | None = None
+        resolved_identity = None
 
         if api_key:
             # IdentityProvider seam (OSS: ApiKeyIdentityProvider). A cloud
@@ -179,22 +180,27 @@ class TenantContextMiddleware:
             provider = default_provider()
 
             def _resolve() -> None:
-                nonlocal tenant_id, user_id
-                identity = provider.resolve(
+                nonlocal tenant_id, user_id, resolved_identity
+                resolved_identity = provider.resolve(
                     {
                         API_KEY_HEADER: headers.get(API_KEY_HEADER) or "",
                         AUTHORIZATION_HEADER: headers.get(AUTHORIZATION_HEADER) or "",
                     }
                 )
-                if identity is not None:
-                    tenant_id = identity.tenant_id
-                    user_id = identity.user_id
+                if resolved_identity is not None:
+                    tenant_id = resolved_identity.tenant_id
+                    user_id = resolved_identity.user_id
 
             await asyncio.to_thread(_resolve)
 
         state = scope.setdefault("state", {})
         state["tenant_id"] = tenant_id or ANONYMOUS_TENANT
         state["user_id"] = user_id
+        # The route guard reuses this result instead of resolving the same
+        # credential a second time. ``None`` means a key was presented but
+        # could not be resolved, which the guard must reject with a 401.
+        state["api_key"] = api_key
+        state["resolved_identity"] = resolved_identity
 
         with rls_context(tenant_id=tenant_id, user_id=user_id):
             await self.app(scope, receive, send)

@@ -66,7 +66,7 @@ export default function ForgotPasswordPage() {
         <Card size="3" className="p-6 border-border/80 space-y-5">
           {sentTo ? (
             <div className="text-center space-y-4 py-2">
-              <div className="mx-auto w-11 h-11 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20">
+              <div className="mx-auto w-11 h-11 rounded-full bg-success-surface text-success flex items-center justify-center border border-success-border">
                 <CheckCircle2 className="w-5 h-5" />
               </div>
               <div className="space-y-1.5">

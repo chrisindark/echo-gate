@@ -163,7 +163,10 @@ BEARER_AUTH = {"type": "http", "scheme": "bearer"}
 # Provider-native error bodies for the two SDK completion surfaces.
 install_error_envelopes(app)
 
-app.add_middleware(CorrelationIdMiddleware)
+# Starlette runs the last-added middleware outermost. Register correlation
+# last so it wraps CORS, identity resolution, and the endpoint: a failure
+# while resolving an API key still gets correlation headers and an access-log
+# line, and the reported duration covers the whole request.
 app.add_middleware(UserMiddleware)
 app.add_middleware(TenantContextMiddleware)
 # Security: CORS configuration defaults to local web playground origins;
@@ -183,6 +186,7 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=list(EchoGateHeaders.EXPOSED_CORS_HEADERS),
 )
+app.add_middleware(CorrelationIdMiddleware)
 
 
 @app.get("/", response_model=BaseAPIResponse[dict])
@@ -301,7 +305,13 @@ def _custom_openapi() -> dict:
             [{"AdminApiKeyAuth": []}]
             if path.startswith("/api/v1/admin/")
             else [{"ApiKeyAuth": []}, {"BearerAuth": []}]
-            if path.startswith(("/api/v1/analytics", "/api/v1/gateway-requests"))
+            if path.startswith(
+                (
+                    "/api/v1/analytics",
+                    "/api/v1/gateway-requests",
+                    "/api/v1/llm-usage",
+                )
+            )
             else [{"BearerAuth": []}]
             if path.startswith("/api/v1/user/")
             else None
@@ -310,7 +320,9 @@ def _custom_openapi() -> dict:
             continue
         for method, operation in item.items():
             if method in {"get", "post", "put", "patch", "delete", "head", "options"}:
-                operation["security"] = security_requirement
+                # Routes with a scoped admin guard declare their own security in
+                # openapi_extra; the path-prefix default must not overwrite it.
+                operation.setdefault("security", security_requirement)
 
     app.openapi_schema = schema
     return schema

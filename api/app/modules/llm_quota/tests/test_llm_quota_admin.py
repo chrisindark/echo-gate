@@ -52,8 +52,18 @@ def _database_ready() -> bool:
         probe = create_engine(config.DATABASE_URL, connect_args={"connect_timeout": 2})
         with probe.connect() as connection:
             connection.execute(text("SELECT 1 FROM llm_quota_rules LIMIT 1"))
+            # Several assertions below assume no pre-existing global rules.
+            # Never delete a developer's rules to make that true: skip instead,
+            # so these tests stay hermetic without touching real data.
+            unrelated = connection.execute(
+                text(
+                    "SELECT count(*) FROM llm_quota_rules "
+                    "WHERE tenant_id IS NULL OR tenant_id NOT IN (:a, :b)"
+                ),
+                {"a": TENANT_A, "b": TENANT_B},
+            ).scalar_one()
         probe.dispose()
-        return True
+        return not unrelated
     except Exception:
         return False
 

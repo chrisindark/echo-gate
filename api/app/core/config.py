@@ -10,6 +10,15 @@ CACHE_MODES = ("disabled", "shadow", "active")
 #: Hard ceiling on caller-supplied ``max_tokens`` across completion APIs.
 DEFAULT_MAX_COMPLETION_TOKENS_CAP = 2_000_000
 
+#: Input-size ceilings enforced by the request schemas. Kept as module
+#: constants so Pydantic can bake them into Field constraints at import time.
+MAX_PROMPT_CHARS = int(os.getenv("MAX_PROMPT_CHARS", "200000"))
+MAX_CONVERSATION_MESSAGE_CHARS = int(
+    os.getenv("MAX_CONVERSATION_MESSAGE_CHARS", "50000")
+)
+MAX_CONVERSATION_TITLE_CHARS = int(os.getenv("MAX_CONVERSATION_TITLE_CHARS", "200"))
+MAX_CACHE_TTL_SECONDS = int(os.getenv("MAX_CACHE_TTL_SECONDS", str(30 * 24 * 60 * 60)))
+
 #: ``USE_*`` flag consulted by :meth:`Config.cache_layer_enabled` per layer.
 _CACHE_LAYER_FLAGS = {
     "redis": "USE_REDIS_EXACT_MATCHING",
@@ -314,6 +323,18 @@ class Config:
         )
         self.HTTP_CLIENT_TIMEOUT_SECONDS = float(
             os.getenv("HTTP_CLIENT_TIMEOUT_SECONDS", "120.0")
+        )
+        # Maximum idle time between chunks once a stream has started. The
+        # first-chunk deadline is LLM_PROVIDER_TIMEOUT_SECONDS; without this
+        # a provider that stalls mid-stream could hang until the proxy times out.
+        self.LLM_STREAM_CHUNK_TIMEOUT_SECONDS = _bounded_float_env(
+            "LLM_STREAM_CHUNK_TIMEOUT_SECONDS", 15.0, 0.1, 120.0
+        )
+        # Server-side fallback for X-Timeout-Budget-Ms. Off by default so a
+        # self-hosted deployment can stream as long as its proxy allows; set it
+        # below the platform limit on serverless (Vercel maxDuration is 60 s).
+        self.DEFAULT_TIMEOUT_BUDGET_MS = max(
+            0, _int_env("DEFAULT_TIMEOUT_BUDGET_MS", 0)
         )
         self.LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "0"))
         self.RETRY_BACKOFF_INITIAL_SECONDS = int(

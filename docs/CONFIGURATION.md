@@ -59,18 +59,9 @@ like an LLM-only gateway.
 
 ## Operational knobs
 
-<<<<<<< HEAD
 These are the variables worth knowing by name. For the complete set — including
 every prompt-optimization, shadow, audit, telemetry, and webhook knob — see the
 generated [`ENV_VARS.md`](ENV_VARS.md) or the annotated `api/app/.env.example`.
-=======
-
-These are the variables worth knowing by name. Defaults and the rest of the set —
-including every prompt-optimization, shadow, audit, telemetry, and webhook knob —
-are annotated in `api/app/.env.example`; anything absent there is read in
-`api/app/core/config.py`.
-
-> > > > > > > d3eed55760e3f292c1bc1bbfd3c7ad7805cb9017
 
 ### Identity and storage
 
@@ -109,16 +100,26 @@ Retries apply only to timeouts/connection errors and HTTP 408/429/500/502/503/50
 | `PROVIDER_MAX_CONCURRENCY`                 | `25`      | Per-provider bulkhead.                           |
 | `BULKHEAD_ACQUIRE_TIMEOUT_SECONDS`         | `0.0`     | How long to wait before shedding.                |
 | `STREAM_MAX_CONTENT_BYTES`                 | `2097152` | Guardrail on the streaming accumulator.          |
+| `DEFAULT_TIMEOUT_BUDGET_MS`                | `0`       | Server-side fallback for `X-Timeout-Budget-Ms` (`0` = disabled). |
 | `MAX_COMPLETION_TOKENS_CAP`                | `2000000` | Hard ceiling on caller-supplied `max_tokens`.    |
 | `PII_SCRUBBING_ENABLED`                    | `false`   | Global default for Stage 0 pre-routing PII scrubbing (`redact_pii`). |
 | `PII_SCRUBBING_ENTITIES`                   | `email,phone,credit_card,ssn,iban` | Entity types masked prior to cache/routing/logging. |
+
+On serverless deployments the platform deadline is shorter than a long LLM
+stream: the Vercel function in this repo sets `maxDuration: 60`. Set
+`DEFAULT_TIMEOUT_BUDGET_MS` below that (for example `55000`) so requests fail
+with a 504 before the platform terminates them. Individual callers can still
+override the budget with `X-Timeout-Budget-Ms`.
 
 ### Inference platform
 
 `INFERENCE_BASE_URL` is how dense embeddings, reranking, relevance, and NLI are
 served: they live in `inference-platform/` and answer over HTTP. Nothing is loaded
 in-process, so this is not optional — with no engine configured the gateway refuses
-to start.
+to start. That startup check is deliberately fail-closed (a cache-less process is a
+misconfiguration), but it does not change the request-time contract: once the
+gateway is running, an inference outage is fail-open and degrades to a direct
+provider call.
 
 | Variable                    | Default | Why it matters                                                                     |
 | --------------------------- | ------- | ---------------------------------------------------------------------------------- |
@@ -213,8 +214,6 @@ operational metadata only — never prompt or response text — and credential-s
 keys are stripped recursively. A cloud overlay replaces the sink with
 `app.core.events.set_event_sink()`; see `docs/EXTENSION_SEAMS.md`.
 
-<<<<<<< HEAD
-
 ## Templated but not read by the app
 
 `MIGRATION_DATABASE_URL` is consumed by Alembic's `env.py` / `alembic.ini`;
@@ -227,13 +226,3 @@ documented in [DEVELOPMENT.md](DEVELOPMENT.md) instead of the template.
 If you add an env var, add it to `api/app/core/config.py` and — when an operator sets
 it — to `api/app/.env.example`, then run `python scripts/gen_env_docs.py`; CI fails
 when `ENV_VARS.md` disagrees with the code.
-=======
-
-## Not read by anything
-
-`MIGRATION_DATABASE_URL` is consumed by Alembic's `env.py` / `alembic.ini`, not by
-the application. If you add an env var, add it to `api/app/.env.example` in the same
-change; `scripts/check_doc_capabilities.py` guards documented claims but not the
-env list, so an unlisted variable is easier to lose than a broken one.
-
-> > > > > > > d3eed55760e3f292c1bc1bbfd3c7ad7805cb9017

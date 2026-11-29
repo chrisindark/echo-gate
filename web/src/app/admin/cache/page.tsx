@@ -96,7 +96,7 @@ export default function CacheAdminPage() {
                 </Flex>
               </Text>
               {!adminKey && (
-                <Text size="1" className="text-amber-500" mt="1">
+                <Text size="1" className="text-warning" mt="1">
                   No admin key configured — open Settings and add one with the
                   cache:write scope.
                 </Text>
@@ -108,16 +108,16 @@ export default function CacheAdminPage() {
             </Button>
           </Flex>
           {error && (
-            <Flex gap="2" align="start" className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-              <AlertCircle className="w-5 h-5 text-red-500 mt-0.5" />
-              <Text size="2" className="text-red-500 break-all">{error}</Text>
+            <Flex gap="2" align="start" className="p-3 bg-danger-surface border border-danger-border rounded-lg">
+              <AlertCircle className="w-5 h-5 text-danger mt-0.5" />
+              <Text size="2" className="text-danger break-all">{error}</Text>
             </Flex>
           )}
           {result && (
-            <Flex gap="2" align="start" className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
-              <CheckCircle2 className="w-5 h-5 text-green-500 mt-0.5" />
+            <Flex gap="2" align="start" className="p-3 bg-success-surface border border-success-border rounded-lg">
+              <CheckCircle2 className="w-5 h-5 text-success mt-0.5" />
               <Box>
-                <Text size="2" weight="medium" className="text-green-500">Warmup Complete</Text>
+                <Text size="2" weight="medium" className="text-success">Warmup Complete</Text>
                 <Text size="2" color="gray">Queued: {result.queued}, Succeeded: {result.succeeded}, Failed: {result.failed}</Text>
               </Box>
             </Flex>

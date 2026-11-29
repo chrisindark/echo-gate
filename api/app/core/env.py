@@ -23,6 +23,11 @@ def load_app_env(python_env: str | None = None) -> Path | None:
     followed by a generic ``.env`` search in ``api/app/`` and repository root.
 
     Returns the Path of the specific env file if one was loaded, or None.
+
+    ``test`` is special: it never falls back to a developer's ``.env`` file.
+    Tests define their environment in the root ``conftest.py`` so a local
+    configuration cannot change pipeline behaviour (guardrails, inference
+    roles, database) underneath them.
     """
     base_dir = Path(__file__).resolve().parent.parent  # api/app
     env_name = (python_env or os.getenv("PYTHON_ENV", "local")).strip() or "local"
@@ -33,6 +38,8 @@ def load_app_env(python_env: str | None = None) -> Path | None:
         load_dotenv(env_file)
         loaded_path = env_file
         logger.info("Loaded environment file: %s", env_file)
+    elif env_name == "test":
+        logger.info("Test environment: using variables set by conftest.py.")
     else:
         # Fall back to base .env in api/app/ if present
         default_env = base_dir / ".env"
@@ -46,7 +53,10 @@ def load_app_env(python_env: str | None = None) -> Path | None:
                 env_file,
             )
 
-    load_dotenv()
+    if env_name != "test":
+        # Unqualified load_dotenv() walks up from this module and would pick up
+        # api/app/.env even in test mode, undoing the isolation above.
+        load_dotenv()
 
     # Re-sync config if config was already imported
     if "app.core.config" in sys.modules:

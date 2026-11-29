@@ -130,8 +130,16 @@ class TestQdrantClientService(unittest.IsolatedAsyncioTestCase):
             svc = QdrantClientService(url="http://localhost:6333", api_key="secret")
             self.assertEqual(svc.client, mock_inst)
             mock_client_cls.assert_called_once_with(
-                url="http://localhost:6333", api_key="secret"
+                url="http://localhost:6333", api_key="secret", timeout=5
             )
+
+    async def test_aclose_does_not_log_an_error_on_success(self):
+        with patch(
+            "app.modules.qdrant.qdrant_client_service.logger.exception"
+        ) as log_exception:
+            await self.service.aclose()
+        log_exception.assert_not_called()
+        self.assertIsNone(self.service._async_client)
 
     async def test_close_and_aclose_exception_handling(self):
         self.mock_client.close.side_effect = RuntimeError("Sync close error")

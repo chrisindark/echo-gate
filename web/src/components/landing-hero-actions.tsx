@@ -53,13 +53,13 @@ export function LandingHeroActions() {
   if (user) {
     return (
       <div className="space-y-4">
-        <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-1.5 text-xs text-emerald-300">
+        <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-success-border bg-success-surface px-3.5 py-1.5 text-xs text-success">
           <span className="w-2 h-2 rounded-full bg-emerald-400" />
           <span>
             Signed in as <strong className="font-semibold">{user.email}</strong>
           </span>
           {tenantId && (
-            <code className="font-mono text-[10px] bg-black/30 px-1.5 py-0.5 rounded text-emerald-200">
+            <code className="font-mono text-[10px] bg-background/60 px-1.5 py-0.5 rounded text-success">
               {tenantId}
             </code>
           )}

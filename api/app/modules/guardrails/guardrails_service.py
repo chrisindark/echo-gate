@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -91,18 +92,24 @@ class GuardrailBlockedError(HTTPException):
         self.severity = severity
 
 
+@lru_cache(maxsize=8)
+def _parse_rules_json(raw: str) -> tuple[GuardrailRule, ...]:
+    """Parse once per distinct configuration string, not once per request."""
+    try:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, list):
+            return ()
+        return tuple(GuardrailRule.model_validate(item) for item in parsed)
+    except Exception:
+        logger.warning("Failed to parse GUARDRAILS_RULES_JSON; ignoring custom rules")
+        return ()
+
+
 def _parse_configured_rules() -> list[GuardrailRule]:
     raw = getattr(config, "GUARDRAILS_RULES_JSON", None)
     if not raw:
         return []
-    try:
-        parsed = json.loads(raw)
-        if not isinstance(parsed, list):
-            return []
-        return [GuardrailRule.model_validate(item) for item in parsed]
-    except Exception:
-        logger.warning("Failed to parse GUARDRAILS_RULES_JSON; ignoring custom rules")
-        return []
+    return list(_parse_rules_json(raw))
 
 
 def _extract_scannable_text(request: ChatCompletionRequest) -> str:

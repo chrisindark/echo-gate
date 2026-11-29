@@ -3,7 +3,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.config import DEFAULT_MAX_COMPLETION_TOKENS_CAP
+from app.core.config import (
+    DEFAULT_MAX_COMPLETION_TOKENS_CAP,
+    MAX_CONVERSATION_MESSAGE_CHARS,
+    MAX_CONVERSATION_TITLE_CHARS,
+)
 from app.core.helpers import validate_max_tokens_cap
 from app.modules.guardrails.guardrails_schema import GuardrailsConfig
 from app.modules.prompt_optimization.prompt_optimization_schema import (
@@ -27,11 +31,13 @@ class MessageResponse(BaseModel):
 
 
 class ConversationCreate(BaseModel):
-    title: str | None = "New Conversation"
+    title: str | None = Field(
+        default="New Conversation", max_length=MAX_CONVERSATION_TITLE_CHARS
+    )
 
 
 class ConversationUpdate(BaseModel):
-    title: str
+    title: str = Field(max_length=MAX_CONVERSATION_TITLE_CHARS)
 
 
 class ConversationDeleteResponse(BaseModel):
@@ -56,7 +62,7 @@ class ConversationWithMessagesResponse(ConversationResponse):
 class ChatCompletionRequestWithConversation(BaseModel):
     service_name: str | None = "ollama"
     model: str
-    message: str
+    message: str = Field(max_length=MAX_CONVERSATION_MESSAGE_CHARS)
     temperature: float | None = 1.0
     max_tokens: int | None = Field(
         default=None, ge=1, le=DEFAULT_MAX_COMPLETION_TOKENS_CAP

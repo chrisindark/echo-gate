@@ -237,12 +237,12 @@ export function TraceDetailView({
 
   const routingColor =
     trace.routing_decision === 'REDIS_EXACT'
-      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
+      ? 'border-success-border bg-success-surface text-success'
       : trace.routing_decision === 'QDRANT_EXACT'
-        ? 'border-blue-500/40 bg-blue-500/10 text-blue-500'
+        ? 'border-info-border bg-info-surface text-info'
         : trace.routing_decision === 'QDRANT_SEMANTIC'
-          ? 'border-purple-500/40 bg-purple-500/10 text-purple-500'
-          : 'border-amber-500/40 bg-amber-500/10 text-amber-500';
+          ? 'border-violet-border bg-violet-surface text-violet'
+          : 'border-warning-border bg-warning-surface text-warning';
 
   const breakdownDetails = trace.score_breakdown?.details;
   const factorEntries = Object.entries(trace.score_breakdown?.factors ?? {});
@@ -253,9 +253,9 @@ export function TraceDetailView({
 
   const factorTone = (value: number) =>
     value < 0.999
-      ? 'border-red-500/30 bg-red-500/10 text-red-500'
+      ? 'border-danger-border bg-danger-surface text-danger'
       : value > 1.001
-        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
+        ? 'border-success-border bg-success-surface text-success'
         : 'border-border/60 bg-muted/40 text-muted-foreground';
 
   const formatFactorName = (name: string) =>
@@ -276,13 +276,13 @@ export function TraceDetailView({
     <div className={cn('space-y-6', compact ? 'p-1' : 'p-2')}>
       {/* Top Banner / Error Banner if failed */}
       {trace.error_message && (
-        <div className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-xl border border-danger-border bg-danger-surface flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-danger shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <div className="text-sm font-semibold text-red-500">
+            <div className="text-sm font-semibold text-danger">
               Request Execution Error
             </div>
-            <div className="text-xs text-red-400 font-mono break-all">
+            <div className="text-xs text-danger font-mono break-all">
               {trace.error_message}
             </div>
           </div>
@@ -291,13 +291,13 @@ export function TraceDetailView({
 
       {/* False Positive Banner */}
       {trace.is_false_positive && (
-        <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-xl border border-warning-border bg-warning-surface flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-warning shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <div className="text-sm font-semibold text-amber-500">
+            <div className="text-sm font-semibold text-warning">
               Semantic Cache False Positive
             </div>
-            <div className="text-xs text-amber-400">
+            <div className="text-xs text-warning">
               The Judge determined that this cached response did not properly
               answer the user prompt.
             </div>
@@ -394,14 +394,14 @@ export function TraceDetailView({
               </span>{' '}
               ({slowestPercentage}% of total latency).
               {slowestStage.key === 'provider_ms' && (
-                <span className="block mt-0.5 text-emerald-500 font-medium">
+                <span className="block mt-0.5 text-success font-medium">
                   → A cache hit on this query would reduce latency by ~
                   {Math.round(slowestStage.val || 0)} ms.
                 </span>
               )}
               {slowestStage.key === 'rerank_ms' &&
                 (slowestStage.val || 0) > 100 && (
-                  <span className="block mt-0.5 text-amber-500 font-medium">
+                  <span className="block mt-0.5 text-warning font-medium">
                     → Cross-encoder reranker latency is noticeable. Consider
                     fine-tuning candidate counts.
                   </span>
@@ -489,7 +489,7 @@ export function TraceDetailView({
                 title="Copy prompt"
               >
                 {copiedQuery ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  <Check className="w-3.5 h-3.5 text-success" />
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
@@ -516,7 +516,7 @@ export function TraceDetailView({
                   title="Copy response"
                 >
                   {copiedResponse ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    <Check className="w-3.5 h-3.5 text-success" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
@@ -537,7 +537,7 @@ export function TraceDetailView({
         <Card size="3">
           <Box mb="4">
             <Heading size="3" className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-purple-500" />
+              <Layers className="w-4 h-4 text-violet" />
               Semantic Intent & Cache Metadata
             </Heading>
           </Box>
@@ -588,7 +588,7 @@ export function TraceDetailView({
                     className="hover:text-foreground"
                   >
                     {copiedHash ? (
-                      <Check className="w-3 h-3 text-emerald-500" />
+                      <Check className="w-3 h-3 text-success" />
                     ) : (
                       <Copy className="w-3 h-3" />
                     )}
@@ -609,7 +609,7 @@ export function TraceDetailView({
         <Card size="3">
           <Box mb="4">
             <Heading size="3" className="flex items-center gap-2">
-              <BrainCircuit className="w-4 h-4 text-emerald-500" />
+              <BrainCircuit className="w-4 h-4 text-success" />
               Judge Evaluation
             </Heading>
           </Box>
@@ -620,9 +620,9 @@ export function TraceDetailView({
                 className={cn(
                   'px-2 py-0.5 rounded-md font-semibold text-[11px]',
                   trace.evaluation_status === 'EVALUATED'
-                    ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                    ? 'bg-success-surface text-success border border-success-border'
                     : trace.evaluation_status === 'PENDING'
-                      ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
+                      ? 'bg-warning-surface text-warning border border-warning-border'
                       : 'bg-muted text-muted-foreground'
                 )}
               >
@@ -680,8 +680,8 @@ export function TraceDetailView({
                   className={cn(
                     'font-semibold flex items-center gap-1 text-xs',
                     Number(trace.llm_contradiction_score) >= 1
-                      ? 'text-red-500'
-                      : 'text-emerald-500'
+                      ? 'text-danger'
+                      : 'text-success'
                   )}
                 >
                   {Number(trace.llm_contradiction_score) >= 1 ? (
@@ -706,7 +706,7 @@ export function TraceDetailView({
               <span
                 className={cn(
                   'font-semibold flex items-center gap-1',
-                  trace.is_false_positive ? 'text-red-500' : 'text-emerald-500'
+                  trace.is_false_positive ? 'text-danger' : 'text-success'
                 )}
               >
                 {trace.is_false_positive ? (
@@ -776,9 +776,9 @@ export function TraceDetailView({
                   className={cn(
                     'text-sm font-bold font-mono mt-1',
                     scoreDelta < 0
-                      ? 'text-red-500'
+                      ? 'text-danger'
                       : scoreDelta > 0
-                        ? 'text-emerald-500'
+                        ? 'text-success'
                         : 'text-muted-foreground'
                   )}
                 >
@@ -828,7 +828,7 @@ export function TraceDetailView({
                   Metadata Comparisons
                 </div>
                 {metadataMismatches.length > 0 && (
-                  <span className="text-[11px] font-semibold text-red-500">
+                  <span className="text-[11px] font-semibold text-danger">
                     {metadataMismatches.length} mismatch
                     {metadataMismatches.length > 1 ? 'es' : ''}
                   </span>
@@ -865,11 +865,11 @@ export function TraceDetailView({
                         <td className="py-2 px-3 text-right whitespace-nowrap">
                           {comparison.judged ? (
                             comparison.mismatch ? (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-500/10 text-red-500 border border-red-500/20 text-[10px] font-semibold">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-danger-surface text-danger border border-danger-border text-[10px] font-semibold">
                                 <AlertTriangle className="w-3 h-3" /> Mismatch
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 text-[10px] font-semibold">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-success-surface text-success border border-success-border text-[10px] font-semibold">
                                 <Check className="w-3 h-3" /> Match
                               </span>
                             )
@@ -902,8 +902,8 @@ export function TraceDetailView({
                   className={cn(
                     'font-semibold',
                     breakdownDetails.entity_conflict
-                      ? 'text-red-500'
-                      : 'text-emerald-500'
+                      ? 'text-danger'
+                      : 'text-success'
                   )}
                 >
                   {breakdownDetails.entity_conflict ? 'Yes' : 'No'}

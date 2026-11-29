@@ -9,7 +9,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
-from app.core.config import DEFAULT_MAX_COMPLETION_TOKENS_CAP
+from app.core.config import (
+    DEFAULT_MAX_COMPLETION_TOKENS_CAP,
+    MAX_CACHE_TTL_SECONDS,
+    MAX_PROMPT_CHARS,
+)
 from app.core.helpers import validate_max_tokens_cap
 from app.modules.guardrails.guardrails_schema import GuardrailsConfig
 from app.modules.llm.model_registry import model_registry
@@ -107,8 +111,8 @@ class ChatMessage(BaseModel):
     role: str
     # Always text. Input content arrays are split into this text plus ordered
     # private parts, so every existing consumer can keep treating it as a string.
-    content: str | None = None
-    reasoning_content: str | None = None
+    content: str | None = Field(default=None, max_length=MAX_PROMPT_CHARS)
+    reasoning_content: str | None = Field(default=None, max_length=MAX_PROMPT_CHARS)
     name: str | None = None
     tool_call_id: str | None = None
     tool_calls: list[ToolCall] | None = None
@@ -196,7 +200,7 @@ class ChatCompletionRequest(BaseModel):
     tool_choice: str | dict[str, Any] | None = None
     prompt_optimization: PromptOptimizationConfig | bool | None = None
     cache_enabled: bool | None = None
-    cache_ttl: int | None = Field(default=None, ge=0)
+    cache_ttl: int | None = Field(default=None, ge=0, le=MAX_CACHE_TTL_SECONDS)
     retries: int | None = Field(default=None, ge=0, le=10)
     stream_pacing: bool | None = None
     stream_pacing_delay_ms: float | None = Field(default=None, ge=0.0, le=1000.0)
@@ -213,6 +217,10 @@ class ChatCompletionRequest(BaseModel):
     metadata: dict[str, Any] | None = None
     stream_options: dict[str, Any] | None = None
     extra_body: dict[str, Any] | None = None
+
+    # Tenant policy is resolved once per request. Private so it stays out of
+    # the published schema and out of the exact-match cache key.
+    _tenant_policy_resolved: bool = PrivateAttr(default=False)
 
     @model_validator(mode="after")
     def _validate_extra_body_size(self) -> ChatCompletionRequest:

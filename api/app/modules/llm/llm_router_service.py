@@ -24,6 +24,7 @@ from app.core.circuit_breaker import (
     CircuitBreakerOpenException,
     circuit_breaker_registry,
 )
+from app.core.completion_headers import is_cache_hit
 from app.core.config import config
 from app.core.constants import (
     CACHE_KEY_VERSION,
@@ -682,6 +683,7 @@ class LlmRouterService:
                 )
 
             # 3. Bulkhead acquisition & stream dispatch
+            candidate_stream = None
             try:
                 async with bulkhead_manager.acquire(
                     candidate.service,
@@ -698,21 +700,32 @@ class LlmRouterService:
                     first_chunk = None
                     content_emitted = False
 
-                    try:
-                        first_chunk_timeout = config.LLM_PROVIDER_TIMEOUT_SECONDS
+                    def _chunk_timeout(base_timeout: float) -> float | None:
+                        """Idle deadline for the next chunk, capped by the budget."""
+                        timeout = base_timeout
                         if timeout_budget_ms is not None:
                             elapsed_s = time.monotonic() - t_budget_start
                             remaining_s = (timeout_budget_ms / 1000.0) - elapsed_s
-                            first_chunk_timeout = min(
-                                first_chunk_timeout, max(0.1, remaining_s)
+                            if remaining_s <= 0.05:
+                                raise HTTPException(
+                                    status_code=504,
+                                    detail="Request timeout budget exceeded during streaming.",
+                                )
+                            timeout = min(timeout, max(0.1, remaining_s))
+                        return timeout if timeout > 0 else None
+
+                    async def _next_chunk(iterator, base_timeout: float):
+                        timeout = _chunk_timeout(base_timeout)
+                        if timeout is not None:
+                            return await asyncio.wait_for(
+                                iterator.__anext__(), timeout=timeout
                             )
-                        if first_chunk_timeout and first_chunk_timeout > 0:
-                            first_chunk = await asyncio.wait_for(
-                                candidate_iter.__anext__(),
-                                timeout=first_chunk_timeout,
-                            )
-                        else:
-                            first_chunk = await candidate_iter.__anext__()
+                        return await iterator.__anext__()
+
+                    try:
+                        first_chunk = await _next_chunk(
+                            candidate_iter, config.LLM_PROVIDER_TIMEOUT_SECONDS
+                        )
                     except StopAsyncIteration:
                         breaker.record_success()
                         return
@@ -787,7 +800,14 @@ class LlmRouterService:
                         yield first_chunk, actual_service, actual_model
 
                     try:
-                        async for chunk in candidate_iter:
+                        while True:
+                            try:
+                                chunk = await _next_chunk(
+                                    candidate_iter,
+                                    config.LLM_STREAM_CHUNK_TIMEOUT_SECONDS,
+                                )
+                            except StopAsyncIteration:
+                                break
                             if chunk.model:
                                 actual_model = chunk.model
                             content_emitted = content_emitted or _chunk_has_content(
@@ -867,6 +887,17 @@ class LlmRouterService:
                     continue
                 raise bhe
             finally:
+                # A timed-out __anext__ leaves the provider generator suspended.
+                # Close it so its HTTP response is released even on failover.
+                if candidate_stream is not None:
+                    aclose = getattr(candidate_stream, "aclose", None)
+                    if aclose is not None:
+                        try:
+                            await aclose()
+                        except Exception:
+                            logger.debug(
+                                "Failed to close provider stream", exc_info=True
+                            )
                 # See _call_provider_with_retry: never leave a HALF_OPEN probe
                 # permit claimed when no chunk was ever dispatched.
                 breaker.release_probe()
@@ -3017,7 +3048,7 @@ class LlmRouterService:
         """
         if self.tenant_policy_service is not None:
             await asyncio.to_thread(
-                self.tenant_policy_service.resolve_and_apply, request
+                self.tenant_policy_service.resolve_and_apply_once, request
             )
         request, pii_result = self.pii_scrubber.scrub_request(request)
         request, guardrail_result = self._run_stage_zero_guardrails(
@@ -3047,7 +3078,7 @@ class LlmRouterService:
                     response._guardrail_result = guardrail_result
                 if opt_result.applied:
                     response._prompt_optimization_result = opt_result
-                served_from_cache = bool((response.cache_info or {}).get("matched"))
+                served_from_cache = is_cache_hit(response.cache_info)
                 degradation = resolve_degradation_state(
                     getattr(response, "_degradation_state", None),
                     served_from_cache=served_from_cache,
@@ -3396,7 +3427,7 @@ class LlmRouterService:
         """
         if self.tenant_policy_service is not None:
             await asyncio.to_thread(
-                self.tenant_policy_service.resolve_and_apply, request
+                self.tenant_policy_service.resolve_and_apply_once, request
             )
         request, pii_result = self.pii_scrubber.scrub_request(request)
         request, guardrail_result = self._run_stage_zero_guardrails(
@@ -3501,7 +3532,7 @@ class LlmRouterService:
         """
         if self.tenant_policy_service is not None:
             await asyncio.to_thread(
-                self.tenant_policy_service.resolve_and_apply, request
+                self.tenant_policy_service.resolve_and_apply_once, request
             )
         request, pii_result = self.pii_scrubber.scrub_request(request)
         request, guardrail_result = self._run_stage_zero_guardrails(

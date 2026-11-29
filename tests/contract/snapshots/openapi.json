@@ -151,6 +151,7 @@
           "cache_ttl": {
             "anyOf": [
               {
+                "maximum": 2592000.0,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -3168,6 +3169,7 @@
           "cache_ttl": {
             "anyOf": [
               {
+                "maximum": 2592000.0,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -3652,6 +3654,7 @@
             "title": "Max Tokens"
           },
           "message": {
+            "maxLength": 50000,
             "title": "Message",
             "type": "string"
           },
@@ -3916,6 +3919,7 @@
           "content": {
             "anyOf": [
               {
+                "maxLength": 200000,
                 "type": "string"
               },
               {
@@ -3938,6 +3942,7 @@
           "reasoning_content": {
             "anyOf": [
               {
+                "maxLength": 200000,
                 "type": "string"
               },
               {
@@ -4015,6 +4020,7 @@
           "title": {
             "anyOf": [
               {
+                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -4091,6 +4097,7 @@
       "ConversationUpdate": {
         "properties": {
           "title": {
+            "maxLength": 200,
             "title": "Title",
             "type": "string"
           }
@@ -11186,6 +11193,24 @@
       "post": {
         "description": "Create a new gateway request log.",
         "operationId": "create_gateway_request_log_api_v1_gateway_requests__post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11220,10 +11245,7 @@
         },
         "security": [
           {
-            "ApiKeyAuth": []
-          },
-          {
-            "BearerAuth": []
+            "AdminApiKeyAuth": []
           }
         ],
         "summary": "Create Gateway Request Log",
@@ -11319,6 +11341,24 @@
       "post": {
         "description": "Trigger background evaluation of pending requests with fallback to FastAPI background tasks.",
         "operationId": "trigger_evaluation_api_v1_gateway_requests_evaluate_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -11329,14 +11369,21 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
           {
-            "ApiKeyAuth": []
-          },
-          {
-            "BearerAuth": []
+            "AdminApiKeyAuth": []
           }
         ],
         "summary": "Trigger Evaluation",
@@ -11358,6 +11405,22 @@
               "default": 50,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
             }
           }
         ],
@@ -11385,10 +11448,7 @@
         },
         "security": [
           {
-            "ApiKeyAuth": []
-          },
-          {
-            "BearerAuth": []
+            "AdminApiKeyAuth": []
           }
         ],
         "summary": "Get Pending Evaluations",
@@ -11409,6 +11469,22 @@
             "schema": {
               "title": "Log Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
             }
           }
         ],
@@ -11436,10 +11512,7 @@
         },
         "security": [
           {
-            "ApiKeyAuth": []
-          },
-          {
-            "BearerAuth": []
+            "AdminApiKeyAuth": []
           }
         ],
         "summary": "Delete Gateway Request Log",
@@ -11540,6 +11613,22 @@
               "title": "Log Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
           }
         ],
         "requestBody": {
@@ -11576,10 +11665,7 @@
         },
         "security": [
           {
-            "ApiKeyAuth": []
-          },
-          {
-            "BearerAuth": []
+            "AdminApiKeyAuth": []
           }
         ],
         "summary": "Update Gateway Request Log",
@@ -11766,6 +11852,38 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
           }
         ],
         "responses": {
@@ -11790,6 +11908,14 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
         "summary": "List Llm Usage Logs",
         "tags": [
           "Llm-usage"
@@ -11798,6 +11924,24 @@
       "post": {
         "description": "Create a new LLM usage log.",
         "operationId": "create_llm_usage_log_api_v1_llm_usage__post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11830,6 +11974,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
         "summary": "Create Llm Usage Log",
         "tags": [
           "Llm-usage"
@@ -11840,6 +11989,24 @@
       "post": {
         "description": "Trigger background cost calculation with fallback to FastAPI background tasks.",
         "operationId": "trigger_cost_calculation_api_v1_llm_usage_calculate_costs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -11850,8 +12017,23 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
         "summary": "Trigger Cost Calculation",
         "tags": [
           "Llm-usage"
@@ -11870,6 +12052,22 @@
             "schema": {
               "title": "Log Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
             }
           }
         ],
@@ -11895,6 +12093,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
         "summary": "Delete Llm Usage Log",
         "tags": [
           "Llm-usage"
@@ -11911,6 +12114,38 @@
             "schema": {
               "title": "Log Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
             }
           }
         ],
@@ -11936,6 +12171,14 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
         "summary": "Get Llm Usage Log",
         "tags": [
           "Llm-usage"
@@ -11952,6 +12195,22 @@
             "schema": {
               "title": "Log Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
             }
           }
         ],
@@ -11987,6 +12246,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
         "summary": "Update Llm Usage Log",
         "tags": [
           "Llm-usage"
@@ -13095,6 +13359,24 @@
     "/api/v1/verifier/predict/rerank": {
       "post": {
         "operationId": "rerank_predict_candidates_api_v1_verifier_predict_rerank_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -13127,6 +13409,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
         "summary": "Rerank Predict Candidates",
         "tags": [
           "Verifier"

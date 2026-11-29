@@ -1,10 +1,22 @@
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 
 from app.core.dependencies import get_gateway_requests_service
-from app.core.guards import api_key_auth_guard
+from app.core.guards import (
+    api_key_auth_guard,
+    enforce_tenant_query_scope,
+    require_admin_scope,
+)
 from app.core.responses import BaseAPIResponse
 from app.core.time_ranges import TIME_RANGE_MAP
 from app.modules.gateway_requests.gateway_requests_schema import (
@@ -19,11 +31,20 @@ logger = logging.getLogger(__name__)
 
 api_v1_router = APIRouter(prefix="/api/v1/gateway-requests", tags=["Gateway Requests"])
 
+# Reads are tenant-scoped and use the tenant key. Ingestion, evaluation control,
+# and mutations are operator-only: the bodies carry prompt/response text and the
+# endpoints can trigger background work or delete another callers' traces.
+RequireGatewayRead = require_admin_scope("gateway:read")
+RequireGatewayWrite = require_admin_scope("gateway:write")
+_ADMIN_SECURITY = {"security": [{"AdminApiKeyAuth": []}]}
+
 
 @api_v1_router.post(
     "/",
     response_model=BaseAPIResponse[GatewayRequestLogResponse],
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(RequireGatewayWrite)],
+    openapi_extra=_ADMIN_SECURITY,
 )
 def create_gateway_request_log(
     request_data: GatewayRequestLogCreate,
@@ -51,6 +72,7 @@ def create_gateway_request_log(
     dependencies=[Depends(api_key_auth_guard)],
 )
 def get_gateway_request_logs(
+    http_request: Request,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     tenant_id: str | None = Query(None),
@@ -75,6 +97,7 @@ def get_gateway_request_logs(
     ),
 ) -> dict:
     """Fetch a filtered, paginated list of gateway request traces."""
+    tenant_id = enforce_tenant_query_scope(http_request, tenant_id)
     try:
         if time_range and time_range.lower() in TIME_RANGE_MAP:
             end_time = datetime.now(UTC)
@@ -120,6 +143,8 @@ def get_gateway_request_logs(
 @api_v1_router.get(
     "/pending-evaluations",
     response_model=BaseAPIResponse[list[GatewayRequestLogResponse]],
+    dependencies=[Depends(RequireGatewayRead)],
+    openapi_extra=_ADMIN_SECURITY,
 )
 def get_pending_evaluations(
     limit: int = 50,
@@ -144,6 +169,8 @@ def get_pending_evaluations(
 @api_v1_router.put(
     "/{log_id}",
     response_model=BaseAPIResponse[GatewayRequestLogResponse],
+    dependencies=[Depends(RequireGatewayWrite)],
+    openapi_extra=_ADMIN_SECURITY,
 )
 def update_gateway_request_log(
     log_id: int,
@@ -240,6 +267,8 @@ def get_gateway_request_log_by_hash(
 @api_v1_router.delete(
     "/{log_id}",
     response_model=BaseAPIResponse[None],
+    dependencies=[Depends(RequireGatewayWrite)],
+    openapi_extra=_ADMIN_SECURITY,
 )
 def delete_gateway_request_log(
     log_id: int,
@@ -269,6 +298,8 @@ def delete_gateway_request_log(
 @api_v1_router.post(
     "/evaluate",
     response_model=BaseAPIResponse[dict],
+    dependencies=[Depends(RequireGatewayWrite)],
+    openapi_extra=_ADMIN_SECURITY,
 )
 def trigger_evaluation(
     background_tasks: BackgroundTasks,

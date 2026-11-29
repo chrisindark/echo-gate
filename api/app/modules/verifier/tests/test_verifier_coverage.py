@@ -12,7 +12,10 @@ from app.modules.verifier.cross_encoder_service import (
 )
 from app.modules.verifier.instruction_service import InstructionVerifier
 from app.modules.verifier.judge_service import JudgeService
-from app.modules.verifier.verifier_controller import get_verifier_service
+from app.modules.verifier.verifier_controller import (
+    RequireVerifierAccess,
+    get_verifier_service,
+)
 
 
 def test_instruction_verifier_parse_number():
@@ -314,6 +317,7 @@ def test_verifier_controller_rerank_endpoints():
     mock_cross_encoder.rerank_predict_async = AsyncMock(return_value=[0.2, 0.9])
 
     app.dependency_overrides[get_verifier_service] = lambda: mock_cross_encoder
+    app.dependency_overrides[RequireVerifierAccess] = lambda: True
 
     client = TestClient(app)
     response = client.post(
@@ -340,6 +344,7 @@ def test_verifier_controller_rerank_endpoints():
 
     # Test default get_verifier_service
     app.dependency_overrides.pop(get_verifier_service, None)
+    app.dependency_overrides.pop(RequireVerifierAccess, None)
     with patch(
         "app.core.dependencies.DependencyContainer.get_cross_encoder_service",
         return_value=mock_cross_encoder,

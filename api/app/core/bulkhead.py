@@ -34,6 +34,7 @@ class BulkheadManager:
         self._global_max = global_max_concurrency
         self._provider_max = provider_max_concurrency
         self._global_semaphore: asyncio.Semaphore | None = None
+        self._global_limit: int | None = None
         self._provider_semaphores: dict[str, asyncio.Semaphore] = {}
         self._active_global: int = 0
         self._active_per_provider: dict[str, int] = {}
@@ -51,11 +52,9 @@ class BulkheadManager:
 
     def _ensure_global_semaphore(self) -> asyncio.Semaphore:
         limit = self._get_global_limit()
-        if (
-            self._global_semaphore is None
-            or self._global_semaphore._value + self._active_global != limit
-        ):
+        if self._global_semaphore is None or self._global_limit != limit:
             self._global_semaphore = asyncio.Semaphore(limit)
+            self._global_limit = limit
         return self._global_semaphore
 
     def _get_provider_semaphore(self, service_name: str) -> asyncio.Semaphore:

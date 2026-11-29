@@ -67,7 +67,7 @@ function SignUpFormContent() {
           size="3"
           className="max-w-md w-full p-8 border-border text-center space-y-4"
         >
-          <div className="mx-auto w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20">
+          <div className="mx-auto w-12 h-12 rounded-full bg-success-surface text-success flex items-center justify-center border border-success-border">
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <Heading size="5">Already Signed In</Heading>
@@ -134,7 +134,7 @@ function SignUpFormContent() {
           size="3"
           className="max-w-md w-full p-8 border-border text-center space-y-5"
         >
-          <div className="mx-auto w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20">
+          <div className="mx-auto w-12 h-12 rounded-full bg-success-surface text-success flex items-center justify-center border border-success-border">
             <Mail className="w-6 h-6" />
           </div>
           <div className="space-y-2">
@@ -164,7 +164,7 @@ function SignUpFormContent() {
             <div
               role="status"
               aria-live="polite"
-              className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2 text-left"
+              className="p-3 rounded-lg bg-success-surface border border-success-border text-success text-xs flex items-center gap-2 text-left"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{resendMessage}</span>
@@ -267,21 +267,21 @@ function SignUpFormContent() {
         {!isConfigured && (
           <Card
             size="2"
-            className="p-4 bg-amber-500/10 border-amber-500/30 text-amber-200"
+            className="p-4 bg-warning-surface border-warning-border text-warning"
           >
             <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <AlertCircle className="w-5 h-5 text-warning shrink-0 mt-0.5" />
               <div className="text-xs space-y-1">
-                <Text weight="bold" size="2" className="text-amber-300">
+                <Text weight="bold" size="2" className="text-warning">
                   Supabase Not Configured
                 </Text>
-                <p className="text-amber-200/80 leading-relaxed">
+                <p className="text-warning leading-relaxed">
                   Provide{' '}
-                  <code className="bg-black/30 px-1 py-0.5 rounded">
+                  <code className="bg-background/60 px-1 py-0.5 rounded">
                     NEXT_PUBLIC_SUPABASE_URL
                   </code>{' '}
                   and{' '}
-                  <code className="bg-black/30 px-1 py-0.5 rounded">
+                  <code className="bg-background/60 px-1 py-0.5 rounded">
                     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
                   </code>{' '}
                   in your Vercel environment variables.

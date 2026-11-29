@@ -112,6 +112,7 @@ class LlmQuotaRuleService:
             session.add(record)
             session.commit()
             session.refresh(record)
+        self._invalidate_hot_cache()
         return record
 
     def list_rules(
@@ -172,6 +173,7 @@ class LlmQuotaRuleService:
 
             session.commit()
             session.refresh(record)
+        self._invalidate_hot_cache()
         return record
 
     def delete_rule(self, rule_id: int, admin: AdminKeyIdentity) -> bool:
@@ -181,7 +183,15 @@ class LlmQuotaRuleService:
                 return False
             session.delete(record)
             session.commit()
+        self._invalidate_hot_cache()
         return True
+
+    @staticmethod
+    def _invalidate_hot_cache() -> None:
+        """Drop the hot-path limits cache after any rule mutation."""
+        from app.modules.llm_quota.llm_quota_service import LlmQuotaService
+
+        LlmQuotaService.clear_limits_cache()
 
     def list_tenants(self, admin: AdminKeyIdentity) -> list[str]:
         """Distinct tenant IDs that have at least one quota rule.

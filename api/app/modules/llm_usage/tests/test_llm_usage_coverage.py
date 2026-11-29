@@ -7,7 +7,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.guards import api_key_auth_guard
 from app.main import app
+from app.modules.llm_usage.llm_usage_controller import RequireUsageWrite
 from app.modules.llm_usage.llm_usage_model import LlmUsageLog
 from app.modules.llm_usage.llm_usage_schema import (
     LlmUsageLogCreate,
@@ -236,6 +238,8 @@ def test_llm_usage_controller_endpoints():
 
     mock_db = MagicMock()
     app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[api_key_auth_guard] = lambda: True
+    app.dependency_overrides[RequireUsageWrite] = lambda: True
 
     with patch(
         "app.modules.llm_usage.llm_usage_controller.LlmUsageService",
@@ -325,6 +329,8 @@ def test_llm_usage_controller_endpoints():
             assert "background worker" in resp.json()["response"]["message"]
 
     app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.pop(api_key_auth_guard, None)
+    app.dependency_overrides.pop(RequireUsageWrite, None)
 
 
 def test_llm_usage_tasks():

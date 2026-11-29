@@ -227,6 +227,26 @@ class TenantPolicyService:
         apply_tenant_policy_to_request(request, policy)
         return policy
 
+    def resolve_and_apply_once(self, request: Any) -> EffectiveTenantPolicy | None:
+        """Idempotent variant used by controllers and the router alike.
+
+        Controllers need the policy applied before they build their own
+        completion request (PII scrubbing, instant cache reads); the router
+        needs it before cache lookup and provider dispatch. The flag on the
+        request lets both call the same method without paying for a second
+        lookup on a cache miss.
+        """
+        if getattr(request, "_tenant_policy_resolved", False):
+            return None
+        policy = self.resolve_and_apply(request)
+        try:
+            request._tenant_policy_resolved = True
+        except (AttributeError, ValueError):
+            # Non-ChatCompletionRequest callers (diagnostics) may not declare
+            # the private attr; they simply resolve on every call as before.
+            pass
+        return policy
+
     # ── Admin CRUD operations ────────────────────────────────────────────────
 
     def list_policies(

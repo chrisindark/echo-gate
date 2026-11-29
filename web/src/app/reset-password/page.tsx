@@ -68,7 +68,7 @@ export default function ResetPasswordPage() {
         <Card size="3" className="p-6 border-border/80 space-y-5">
           {success ? (
             <div className="text-center space-y-3 py-2">
-              <div className="mx-auto w-11 h-11 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20">
+              <div className="mx-auto w-11 h-11 rounded-full bg-success-surface text-success flex items-center justify-center border border-success-border">
                 <CheckCircle2 className="w-5 h-5" />
               </div>
               <Heading size="4">Password Updated</Heading>
@@ -78,7 +78,7 @@ export default function ResetPasswordPage() {
             </div>
           ) : !isLoading && !user ? (
             <div className="text-center space-y-4 py-2">
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center gap-2 text-left">
+              <div className="p-3 rounded-lg bg-warning-surface border border-warning-border text-warning text-xs flex items-center gap-2 text-left">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>
                   Open the password recovery link sent to your email to verify

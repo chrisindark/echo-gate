@@ -57,6 +57,13 @@ KNOWN_SCOPES: frozenset[str] = frozenset(
         "keys:write",
         "policy:read",
         "policy:write",
+        # Already enforced by the cache/admin controllers; grantable here so
+        # an operator does not need the wildcard for read-only diagnostics.
+        "cache:read",
+        "cache:write",
+        "gateway:read",
+        "gateway:write",
+        "usage:write",
     }
 )
 

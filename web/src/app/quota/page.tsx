@@ -235,7 +235,7 @@ export default function QuotaPage() {
         <div className="max-w-2xl mx-auto mt-10">
           <Card size="3" className="p-8 border-border/80 space-y-4 text-center">
             <div className="flex justify-center">
-              <div className="p-3 rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
+              <div className="p-3 rounded-xl bg-warning-surface text-warning border border-warning-border">
                 <ShieldAlert className="w-7 h-7" />
               </div>
             </div>
@@ -508,7 +508,7 @@ export default function QuotaPage() {
                 <Text size="1" color="gray" weight="medium">
                   Effective RPM
                 </Text>
-                <div className="text-xl font-bold text-blue-500 mt-0.5">
+                <div className="text-xl font-bold text-info mt-0.5">
                   {effective.max_rpm ?? effective.default_max_rpm}
                 </div>
               </div>
@@ -516,7 +516,7 @@ export default function QuotaPage() {
                 <Text size="1" color="gray" weight="medium">
                   Effective TPM
                 </Text>
-                <div className="text-xl font-bold text-purple-500 mt-0.5">
+                <div className="text-xl font-bold text-violet mt-0.5">
                   {effective.max_tpm ?? effective.default_max_tpm}
                 </div>
               </div>
@@ -648,7 +648,7 @@ export default function QuotaPage() {
                   className={cn(
                     'px-2.5 py-1 rounded-lg text-xs font-medium border transition-all',
                     form.is_active
-                      ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-500'
+                      ? 'bg-success-surface border-success-border text-success'
                       : 'border-border/60 text-muted-foreground hover:text-foreground'
                   )}
                 >
@@ -660,7 +660,7 @@ export default function QuotaPage() {
               </div>
 
               {formError && (
-                <div className="flex items-start gap-2 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-500 text-xs">
+                <div className="flex items-start gap-2 p-3 rounded-lg bg-danger-surface border border-danger-border text-danger text-xs">
                   <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                   <span>{formError}</span>
                 </div>
@@ -697,13 +697,13 @@ export default function QuotaPage() {
 
         {/* Notices */}
         {notice && (
-          <div className="flex items-center gap-2 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs">
+          <div className="flex items-center gap-2 p-3 rounded-lg bg-success-surface border border-success-border text-success text-xs">
             <Check className="w-4 h-4" />
             {notice}
           </div>
         )}
         {error && (
-          <div className="flex items-center gap-2 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-500 text-xs">
+          <div className="flex items-center gap-2 p-3 rounded-lg bg-danger-surface border border-danger-border text-danger text-xs">
             <AlertCircle className="w-4 h-4" />
             {error}
           </div>
@@ -746,10 +746,10 @@ export default function QuotaPage() {
             </div>
           ) : error && !rules.length ? (
             <div className="py-16 text-center space-y-2">
-              <div className="text-sm font-medium text-red-500">
+              <div className="text-sm font-medium text-danger">
                 Failed to load quota rules
               </div>
-              <div className="text-xs text-red-400">{error}</div>
+              <div className="text-xs text-danger">{error}</div>
               <button
                 onClick={refresh}
                 className="mt-2 px-3 py-1 bg-primary text-primary-foreground text-xs rounded-md"
@@ -823,7 +823,7 @@ export default function QuotaPage() {
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-blue-500">
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-info">
                         {rule.max_rpm ?? (
                           <span className="text-muted-foreground italic">
                             n/a
@@ -831,7 +831,7 @@ export default function QuotaPage() {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-purple-500">
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-violet">
                         {rule.max_tpm ? (
                           rule.max_tpm.toLocaleString()
                         ) : (
@@ -889,7 +889,7 @@ export default function QuotaPage() {
                           </button>
                           <button
                             onClick={() => deleteRule(rule)}
-                            className="p-1.5 rounded-md text-muted-foreground hover:text-red-500 hover:bg-muted transition-colors"
+                            className="p-1.5 rounded-md text-muted-foreground hover:text-danger hover:bg-muted transition-colors"
                             title="Delete rule"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app.core.database import get_db
@@ -23,8 +24,16 @@ def mock_analytics_service():
     return MagicMock(spec=AnalyticsService)
 
 
+def _tenant_auth(tenant_id: str):
+    def authorize(request: Request):
+        request.state.tenant_id = tenant_id
+        return None
+
+    return authorize
+
+
 def test_analytics_controller_dashboard(mock_analytics_service):
-    app.dependency_overrides[api_key_auth_guard] = lambda: None
+    app.dependency_overrides[api_key_auth_guard] = _tenant_auth("t1")
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     mock_dashboard = AnalyticsDashboardResponse(
@@ -85,7 +94,7 @@ def test_analytics_controller_dashboard(mock_analytics_service):
 
 
 def test_analytics_controller_latency(mock_analytics_service):
-    app.dependency_overrides[api_key_auth_guard] = lambda: None
+    app.dependency_overrides[api_key_auth_guard] = _tenant_auth("t2")
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     mock_latency = LatencyMetricsResponse(

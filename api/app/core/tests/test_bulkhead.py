@@ -36,6 +36,22 @@ class TestBulkhead(unittest.IsolatedAsyncioTestCase):
             async with manager.acquire("gemini"):
                 self.assertEqual(manager.active_provider_count("gemini"), 1)
 
+    async def test_global_semaphore_tracks_its_configured_limit(self):
+        from unittest.mock import patch
+
+        from app.core.config import config
+
+        manager = BulkheadManager()
+        with patch.object(config, "GLOBAL_MAX_CONCURRENCY", 7):
+            first = manager._ensure_global_semaphore()
+            self.assertIs(manager._ensure_global_semaphore(), first)
+            self.assertEqual(manager._global_limit, 7)
+
+        with patch.object(config, "GLOBAL_MAX_CONCURRENCY", 9):
+            second = manager._ensure_global_semaphore()
+            self.assertIsNot(second, first)
+            self.assertEqual(manager._global_limit, 9)
+
 
 if __name__ == "__main__":
     unittest.main()

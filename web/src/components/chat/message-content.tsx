@@ -46,7 +46,7 @@ export function MessageContent({
               return (
                 <code
                   {...props}
-                  className={cn('font-mono text-emerald-300', className)}
+                  className={cn('font-mono text-success', className)}
                 >
                   {children}
                 </code>
