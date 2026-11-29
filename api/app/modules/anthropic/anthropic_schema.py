@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.config import DEFAULT_MAX_COMPLETION_TOKENS_CAP
+from app.core.config import DEFAULT_MAX_COMPLETION_TOKENS_CAP, MAX_CACHE_TTL_SECONDS
 from app.core.helpers import validate_max_tokens_cap
 from app.modules.guardrails.guardrails_schema import GuardrailsConfig
 from app.modules.prompt_optimization.prompt_optimization_schema import (
@@ -110,7 +110,7 @@ class AnthropicMessagesRequest(BaseModel):
     # Gateway passthrough parameters
     prompt_optimization: PromptOptimizationConfig | bool | None = None
     cache_enabled: bool | None = None
-    cache_ttl: int | None = Field(default=None, ge=0)
+    cache_ttl: int | None = Field(default=None, ge=0, le=MAX_CACHE_TTL_SECONDS)
     retries: int | None = Field(default=None, ge=0, le=10)
     stream_pacing: bool | None = None
     stream_pacing_delay_ms: float | None = Field(default=None, ge=0.0, le=1000.0)

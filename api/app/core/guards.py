@@ -22,6 +22,11 @@ from app.modules.llm_quota.llm_quota_service import LlmQuotaService
 
 logger = logging.getLogger(__name__)
 
+# Distinguishes "middleware did not run" from "a key was presented but did not
+# resolve". The latter must be rejected; the former is resolved here so direct
+# guard calls in unit tests keep working.
+_UNRESOLVED_IDENTITY = object()
+
 
 class LlmQuotaGuard:
     """
@@ -117,6 +122,29 @@ def get_anonymous_bucket_id(request: Request) -> str:
     return f"anon:{hashlib.sha256(fingerprint.encode()).hexdigest()[:16]}"
 
 
+def enforce_tenant_query_scope(request: Request, tenant_id: str | None) -> str | None:
+    """Reject a ``tenant_id`` filter that does not name the authenticated tenant.
+
+    Read surfaces that accept an optional tenant filter must not turn a query
+    parameter into a tenant selector: identity comes only from the API key
+    resolved by ``TenantContextMiddleware`` and validated by the guard. RLS
+    still limits what a key can see, but the filter must agree with it too.
+    """
+    if tenant_id is None:
+        return None
+    caller_tenant = getattr(request.state, "tenant_id", None)
+    requested = tenant_id.strip()
+    if not caller_tenant or requested != caller_tenant:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "message": "tenant_id must match the authenticated tenant.",
+                "error_code": "tenant_scope_violation",
+            },
+        )
+    return requested
+
+
 def resolve_caller_user(request: Request) -> str:
     """Resolve the caller's user identity for per-user scoping.
 
@@ -200,31 +228,26 @@ class ApiKeyAuthGuard:
                 ),
             )
 
-        import asyncio
+        identity = getattr(request.state, "resolved_identity", _UNRESOLVED_IDENTITY)
+        if identity is _UNRESOLVED_IDENTITY:
+            # Direct guard calls (unit tests, overlays that bypass the request
+            # stack) have no middleware result; resolve through the same
+            # provider chain the middleware uses.
+            from app.core.identity import (
+                API_KEY_HEADER,
+                AUTHORIZATION_HEADER,
+                default_provider,
+            )
 
-        from app.core.identity import (
-            API_KEY_HEADER,
-            AUTHORIZATION_HEADER,
-            default_provider,
-        )
-        from app.modules.api_keys.api_keys_service import api_key_service
-
-        identity = await asyncio.to_thread(api_key_service.resolve_api_key, api_key)
-        if identity is None:
-            # Fall back to identity provider chain (e.g. Supabase JWT)
-            provider_identity = await asyncio.to_thread(
+            identity = await asyncio.to_thread(
                 default_provider().resolve,
                 {
                     API_KEY_HEADER: x_api_key or "",
                     AUTHORIZATION_HEADER: authorization or "",
                 },
             )
-            if provider_identity is not None:
-                request.state.api_key = api_key
-                request.state.tenant_id = provider_identity.tenant_id
-                request.state.user_id = provider_identity.user_id
-                return True
 
+        if identity is None:
             # Rejected in both modes: presenting a credential that does not
             # resolve is an error, not a request to fall back to anonymous.
             raise HTTPException(

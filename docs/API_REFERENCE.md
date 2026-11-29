@@ -34,9 +34,9 @@ compatibility.
 
 | Header | Used by | Effect |
 | --- | --- | --- |
-| `X-API-Key` | analytics, gateway-requests, chat, conversations, user keys | Resolved server-side to a `tenant_id`/`user_id`; establishes the Postgres RLS context. **Required** by analytics and gateway-requests; **optional but validated** on chat and conversations. |
+| `X-API-Key` | analytics, gateway-requests, llm-usage reads, chat, conversations, user keys | Resolved server-side to a `tenant_id`/`user_id`; establishes the Postgres RLS context. **Required** by analytics, gateway-requests, and llm-usage reads; **optional but validated** on chat and conversations. |
 | `Authorization: Bearer <key>` | same | Alias for `X-API-Key` so OpenAI SDK clients work unchanged. `X-API-Key` takes precedence when both are sent. |
-| `X-Admin-Key` | `/api/v1/admin/*` | Scoped operator credential. Required by every admin route; see [Admin authentication](#admin-authentication). |
+| `X-Admin-Key` | `/api/v1/admin/*`, trace/usage writes, verifier | Scoped operator credential. Required by every admin route; see [Admin authentication](#admin-authentication). |
 | `X-Session-ID` / `X-EchoGate-Session-ID` | chat | Binds the request to a session cache scope. |
 | `X-Conversation-ID` / `X-EchoGate-Conversation-ID` | chat | Binds the request to a conversation cache scope. |
 | `X-Request-ID` / `X-Correlation-ID` | all | Accepted and echoed back for tracing. |
@@ -171,14 +171,19 @@ from the load balancer: they are reported on `/health/deps`, never on `/ready`.
 
 ### Traces, analytics, shadow cache
 
+An optional `?tenant_id=` filter on these tenant-key reads must name the tenant
+resolved from the API key; a different value is rejected with `403` and
+`error_code: tenant_scope_violation`. Admin cache diagnostics are the exception:
+they take an explicit `?tenant_id=` with an admin key.
+
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET` | `/api/v1/gateway-requests/` | List traces (`skip`, `limit`). |
-| `GET` | `/api/v1/gateway-requests/{log_id}` | Trace with latency breakdown and judge scores. |
-| `GET` | `/api/v1/gateway-requests/by-hash/{exact_hash}` | Lookup by exact cache hash. |
-| `POST` | `/api/v1/gateway-requests/`, `PUT` `/{log_id}`, `DELETE` `/{log_id}` | CRUD for internal/admin use. |
-| `GET` | `/api/v1/gateway-requests/pending-evaluations` | Rows awaiting judge evaluation. |
-| `POST` | `/api/v1/gateway-requests/evaluate` | Queue evaluation for pending rows. |
+| `GET` | `/api/v1/gateway-requests/` | List traces (`skip`, `limit`). Tenant key required. |
+| `GET` | `/api/v1/gateway-requests/{log_id}` | Trace with latency breakdown and judge scores. Tenant key required. |
+| `GET` | `/api/v1/gateway-requests/by-hash/{exact_hash}` | Lookup by exact cache hash. Tenant key required. |
+| `POST` | `/api/v1/gateway-requests/`, `PUT` `/{log_id}`, `DELETE` `/{log_id}` | Operator-only: admin key with `gateway:write`. |
+| `GET` | `/api/v1/gateway-requests/pending-evaluations` | Rows awaiting judge evaluation. Admin key with `gateway:read`. |
+| `POST` | `/api/v1/gateway-requests/evaluate` | Queue evaluation for pending rows. Admin key with `gateway:write`. |
 | `GET` | `/api/v1/analytics/dashboard` | KPIs, cache performance, model breakdown, latency, prompt attribution. |
 | `GET` | `/api/v1/analytics/latency` | Latency percentiles. |
 | `GET` | `/api/v1/shadow-cache/summary` | Would-be hit rate, equivalence, projected savings, readiness verdict. |
@@ -188,14 +193,15 @@ from the load balancer: they are reported on `/health/deps`, never on `/ready`.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET`/`POST` | `/api/v1/llm-usage/` | List / create usage logs; `{log_id}` supports `GET`/`PUT`/`DELETE`. |
-| `POST` | `/api/v1/llm-usage/calculate-costs` | Queue background cost calculation. |
+| `GET` | `/api/v1/llm-usage/`, `/api/v1/llm-usage/{log_id}` | List / read usage logs. Tenant key required. |
+| `POST` | `/api/v1/llm-usage/`, `PUT`/`DELETE` `/api/v1/llm-usage/{log_id}` | Usage-log writes. Admin key with `usage:write`. |
+| `POST` | `/api/v1/llm-usage/calculate-costs` | Queue background cost calculation. Admin key with `usage:write`. |
 | `POST` | `/api/v1/chat/completions/semantic-search` | Candidate retrieval only. Admin key with `cache:read`; `?tenant_id=` selects the scope. |
 | `POST` | `/api/v1/chat/completions/exact-search` | Exact lookup only. Admin key with `cache:read`. |
 | `POST` | `/api/v1/chat/completions/cache-save` | Write a `{request, response}` pair directly. Admin key with `cache:write`. |
 | `POST` | `/api/v1/qdrant/search` | Dense search across tenants. Admin key with `cache:read`. |
 | `POST` | `/api/v1/qdrant/search/rrf` | Hybrid dense + sparse RRF search. Admin key with `cache:read`. |
-| `POST` | `/api/v1/verifier/predict/rerank` | Cross-encoder rerank of candidate strings. |
+| `POST` | `/api/v1/verifier/predict/rerank` | Cross-encoder rerank of candidate strings. Admin key with `gateway:read`. |
 
 ### Admin operations
 
@@ -236,8 +242,9 @@ poetry run python -m app.scripts.create_admin_key create \
 ```
 
 - The plaintext (`ega_...`) is shown once; only a hash is stored.
-- Scopes are enforced per route (`cache:read`, `cache:write`, `admin:*`).
-- `admin:*` does not imply cache scopes on the diagnostic routes; grant both.
+- Scopes are enforced per route (`cache:read`, `cache:write`, `gateway:read`,
+  `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `admin:*`).
+- `admin:*` grants every scope; a narrower key must carry the route's scope.
 - An expired or revoked key is a `401`; an unscoped key is a `403`.
 
 ## Allowed models

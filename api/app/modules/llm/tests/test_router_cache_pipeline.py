@@ -5,10 +5,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.core.config import config
 from app.modules.chat.chat_schema import (
+    ChatCompletionChunk,
     ChatCompletionRequest,
     ChatCompletionResponse,
     ChatMessage,
     Choice,
+    ChunkChoice,
+    ChunkDelta,
 )
 from app.modules.inference.inference_client import InferenceUnavailable
 from app.modules.intent_classifier.intent_schema import (
@@ -984,6 +987,110 @@ class TestRouterCachePipeline(unittest.IsolatedAsyncioTestCase):
                 async for _ in self.router._stream_from_provider_with_fallback(
                     request=req,
                     service_name="openai",
+                ):
+                    pass
+        self.assertEqual(ctx.exception.status_code, 504)
+
+    def _stream_chunks_then_stall(self, closed: list[bool]):
+        async def stream(*args, **kwargs):
+            try:
+                yield ChatCompletionChunk(
+                    id="chunk-1",
+                    created=1700000000,
+                    model="gpt-4o-mini",
+                    choices=[
+                        ChunkChoice(
+                            index=0,
+                            delta=ChunkDelta(role="assistant", content="first"),
+                            finish_reason=None,
+                        )
+                    ],
+                )
+                await asyncio.sleep(5.0)
+                yield ChatCompletionChunk(
+                    id="chunk-2",
+                    created=1700000000,
+                    model="gpt-4o-mini",
+                    choices=[],
+                )
+            finally:
+                closed.append(True)
+
+        return stream()
+
+    async def test_stream_idle_timeout_after_first_chunk_returns_504(self):
+        from fastapi import HTTPException
+
+        from app.core.circuit_breaker import circuit_breaker_registry
+
+        circuit_breaker_registry.reset_all()
+        req = ChatCompletionRequest(
+            service_name="openai",
+            model="gpt-4o-mini",
+            messages=[ChatMessage(role="user", content="stall after first chunk")],
+        )
+        closed: list[bool] = []
+        mock_breaker = MagicMock()
+        mock_breaker.can_execute.return_value = True
+        mock_breaker.remaining_recovery_time.return_value = 0.0
+
+        with (
+            patch(
+                "app.core.circuit_breaker.circuit_breaker_registry.get_breaker",
+                return_value=mock_breaker,
+            ),
+            patch.object(
+                self.router.llm_provider_service,
+                "generate_stream",
+                return_value=self._stream_chunks_then_stall(closed),
+            ),
+            patch.object(config, "LLM_PROVIDER_TIMEOUT_SECONDS", 5.0),
+            patch.object(config, "LLM_STREAM_CHUNK_TIMEOUT_SECONDS", 0.05),
+            patch.object(config, "USE_FALLBACK_LLM", "false"),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                async for _ in self.router._stream_from_provider_with_fallback(
+                    request=req, service_name="openai"
+                ):
+                    pass
+        self.assertEqual(ctx.exception.status_code, 504)
+        self.assertTrue(closed, "provider stream must be closed after a timeout")
+
+    async def test_stream_budget_expires_after_first_chunk_returns_504(self):
+        from fastapi import HTTPException
+
+        from app.core.circuit_breaker import circuit_breaker_registry
+
+        circuit_breaker_registry.reset_all()
+        req = ChatCompletionRequest(
+            service_name="openai",
+            model="gpt-4o-mini",
+            messages=[ChatMessage(role="user", content="budget expires mid-stream")],
+        )
+        closed: list[bool] = []
+        mock_breaker = MagicMock()
+        mock_breaker.can_execute.return_value = True
+        mock_breaker.remaining_recovery_time.return_value = 0.0
+
+        with (
+            patch(
+                "app.core.circuit_breaker.circuit_breaker_registry.get_breaker",
+                return_value=mock_breaker,
+            ),
+            patch.object(
+                self.router.llm_provider_service,
+                "generate_stream",
+                return_value=self._stream_chunks_then_stall(closed),
+            ),
+            patch.object(config, "LLM_PROVIDER_TIMEOUT_SECONDS", 5.0),
+            patch.object(config, "LLM_STREAM_CHUNK_TIMEOUT_SECONDS", 5.0),
+            patch.object(config, "USE_FALLBACK_LLM", "false"),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                async for _ in self.router._stream_from_provider_with_fallback(
+                    request=req,
+                    service_name="openai",
+                    timeout_budget_ms=120.0,
                 ):
                     pass
         self.assertEqual(ctx.exception.status_code, 504)

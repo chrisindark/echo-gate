@@ -135,25 +135,33 @@ def reload_db_engine() -> None:
 
 def get_db():
     with SessionLocal() as db:
-        yield db
+        try:
+            yield db
+        except Exception:
+            # A failed endpoint must not leave an open transaction holding a
+            # pooled connection until the session context manager exits.
+            db.rollback()
+            raise
 
 
-def get_task_db_session():
-    """Retrieve database session for background/Celery tasks, respecting FastAPI dependency overrides."""
-    try:
-        import sys
+_task_session_factory: Callable[[], Session] | None = None
 
-        main_mod = sys.modules.get("app.main")
-        if main_mod and hasattr(main_mod, "app"):
-            fastapi_app = main_mod.app
-            if (
-                hasattr(fastapi_app, "dependency_overrides")
-                and get_db in fastapi_app.dependency_overrides
-            ):
-                gen = fastapi_app.dependency_overrides[get_db]()
-                return next(gen)
-    except Exception:
-        pass
+
+def set_task_session_factory(factory: Callable[[], Session] | None) -> None:
+    """Override how background tasks obtain a session (tests, cloud overlays).
+
+    Explicit registration replaces the previous reach into
+    ``sys.modules["app.main"].app.dependency_overrides``, which leaked the
+    override generator and coupled task code to the HTTP app.
+    """
+    global _task_session_factory
+    _task_session_factory = factory
+
+
+def get_task_db_session() -> Session:
+    """Return a fresh session for a background/Celery task."""
+    if _task_session_factory is not None:
+        return _task_session_factory()
     return SessionLocal()
 
 
@@ -161,11 +169,10 @@ def get_task_db_session():
 def task_db_session(
     db_session: Session | None = None,
 ) -> Generator[Session]:
-    """Retrieve database session for background/Celery tasks, respecting FastAPI dependency overrides and connection pool checkins without dropping in-flight HTTP connections.
+    """Run a background task with a session in system (cross-tenant) RLS mode.
 
-    Background tasks run in system mode: they are trusted jobs (evaluation,
-    cost backfill, cache maintenance) that intentionally operate across every
-    tenant, so the Postgres RLS context is set to system mode for the duration.
+    Sessions created here are always closed. A caller-supplied session is left
+    open: its owner is responsible for its lifetime.
     """
     from app.core.rls import system_rls_context
 
@@ -176,17 +183,4 @@ def task_db_session(
             yield session
         finally:
             if not is_external:
-                try:
-                    import sys
-
-                    main_mod = sys.modules.get("app.main")
-                    fastapi_app = getattr(main_mod, "app", None) if main_mod else None
-                    is_overridden = bool(
-                        fastapi_app
-                        and hasattr(fastapi_app, "dependency_overrides")
-                        and get_db in fastapi_app.dependency_overrides
-                    )
-                    if not is_overridden:
-                        session.close()
-                except Exception:
-                    session.close()
+                session.close()

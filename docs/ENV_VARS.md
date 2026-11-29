@@ -20,7 +20,7 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 `ECHO_GATE_RESULTS_CSV`); everything else an operator can set is in the template.
 
 <!-- BEGIN GENERATED: env vars (scripts/gen_env_docs.py) -->
-<!-- 196 variables. Regenerate with: python scripts/gen_env_docs.py -->
+<!-- 202 variables. Regenerate with: python scripts/gen_env_docs.py -->
 
 | Variable | Type | Default | Read in |
 | --- | --- | --- | --- |
@@ -71,9 +71,10 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 | `DB_POOL_PRE_PING` | bool | `true` | `core/config.py` |
 | `DB_POOL_RECYCLE` | int | `1800` | `core/config.py` |
 | `DB_POOL_SIZE` | int | `20` | `core/config.py` |
-| `DB_POOL_TIMEOUT` | int | `30` | `core/config.py` |
+| `DB_POOL_TIMEOUT` | int | `10` | `core/config.py` |
 | `DEFAULT_CACHE_TTL_SECONDS` | int | *(computed)* | `core/config.py` |
 | `DEFAULT_LLM_SERVICE` | str | `google-genai` | `core/config.py` |
+| `DEFAULT_TIMEOUT_BUDGET_MS` | int | `0` | `core/config.py` |
 | `DEPLOYMENT_MODE` | str | `oss` | `core/features.py` |
 | `ECHO_GATE_API_KEY` | str | `development` | `scripts/run_tests.py` |
 | `ECHO_GATE_RESULTS_CSV` | str | `send_prompt_results.csv` | `scripts/seed_prompts.py` |
@@ -139,9 +140,14 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 | `LLM_JUDGE_TEMPERATURE` | float | `0.0` | `core/config.py` |
 | `LLM_MAX_RETRIES` | int | `0` | `core/config.py` |
 | `LLM_PROVIDER_TIMEOUT_SECONDS` | float | `15.0` | `core/config.py` |
+| `LLM_STREAM_CHUNK_TIMEOUT_SECONDS` | float | `15.0` | `core/config.py` |
 | `LOG_FORMAT` | str | `json` | `core/logger.py` |
 | `LOG_LEVEL` | str | — | `core/logger.py` |
+| `MAX_CACHE_TTL_SECONDS` | int | *(computed)* | `core/config.py` |
 | `MAX_COMPLETION_TOKENS_CAP` | int | *(computed)* | `core/config.py` |
+| `MAX_CONVERSATION_MESSAGE_CHARS` | int | `50000` | `core/config.py` |
+| `MAX_CONVERSATION_TITLE_CHARS` | int | `200` | `core/config.py` |
+| `MAX_PROMPT_CHARS` | int | `200000` | `core/config.py` |
 | `MODEL_ALIASES_JSON` | str | — | `core/config.py` |
 | `MODEL_CONTEXT_WINDOWS_JSON` | str | — | `core/config.py` |
 | `OLLAMA_URL` | str | `http://localhost:11434` | `core/config.py` |

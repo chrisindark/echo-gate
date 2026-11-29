@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.dependencies import DependencyContainer
+from app.core.guards import require_admin_scope
 from app.core.responses import BaseAPIResponse
 from app.modules.verifier.cross_encoder_service import (
     CrossEncoderService,
@@ -14,13 +15,19 @@ from app.modules.verifier.verifier_schema import (
 
 api_v1_router = APIRouter(prefix="/api/v1/verifier", tags=["Verifier"])
 
+# Operator-only: each call runs a cross-encoder against the inference platform.
+RequireVerifierAccess = require_admin_scope("gateway:read")
+
 
 def get_verifier_service():
     return DependencyContainer.get_cross_encoder_service()
 
 
 @api_v1_router.post(
-    "/predict/rerank", response_model=BaseAPIResponse[VerificationResponse]
+    "/predict/rerank",
+    response_model=BaseAPIResponse[VerificationResponse],
+    dependencies=[Depends(RequireVerifierAccess)],
+    openapi_extra={"security": [{"AdminApiKeyAuth": []}]},
 )
 async def rerank_predict_candidates(
     request: VerificationRequest,

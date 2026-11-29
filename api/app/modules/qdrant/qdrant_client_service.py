@@ -71,7 +71,6 @@ class QdrantClientService:
                 logger.exception("Failed to close asynchronous Qdrant client")
             finally:
                 self._async_client = None
-            logger.exception("Failed to close Qdrant client connection")
 
     def get_collections(self) -> list[str]:
         """List all collection names in Qdrant."""

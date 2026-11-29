@@ -1,11 +1,11 @@
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guards import api_key_auth_guard
+from app.core.guards import api_key_auth_guard, enforce_tenant_query_scope
 from app.core.responses import BaseAPIResponse
 from app.modules.analytics.analytics_schema import (
     AnalyticsDashboardResponse,
@@ -24,6 +24,7 @@ api_v1_router = APIRouter(prefix="/api/v1/analytics", tags=["Analytics"])
     dependencies=[Depends(api_key_auth_guard)],
 )
 def get_dashboard_data(
+    http_request: Request,
     time_range: str | None = Query(
         None,
         description="Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
@@ -38,6 +39,7 @@ def get_dashboard_data(
     """
     Get aggregated analytics data for the dashboard (KPIs, time series, cache performance, model breakdown, and latency metrics).
     """
+    tenant_id = enforce_tenant_query_scope(http_request, tenant_id)
     analytics_service = AnalyticsService(db_read)
     try:
         data = analytics_service.get_dashboard_data(
@@ -58,6 +60,7 @@ def get_dashboard_data(
     dependencies=[Depends(api_key_auth_guard)],
 )
 def get_latency_metrics(
+    http_request: Request,
     time_range: str | None = Query(
         None,
         description="Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
@@ -72,6 +75,7 @@ def get_latency_metrics(
     """
     Get detailed latency metrics and pipeline breakdown across cache lookup, vector search, reranking, and provider calls.
     """
+    tenant_id = enforce_tenant_query_scope(http_request, tenant_id)
     analytics_service = AnalyticsService(db_read)
     try:
         data = analytics_service.get_latency_metrics(

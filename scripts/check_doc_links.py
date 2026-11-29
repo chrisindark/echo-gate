@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fail when an internal Markdown link or anchor in the repo does not resolve.
+"""Fail when an internal Markdown link or anchor in the repo does not resolve,
+or when a tracked Markdown file still contains merge-conflict markers.
 
 Checks every tracked ``*.md`` file:
 
@@ -33,6 +34,9 @@ FENCE_RE = re.compile(r"^(```|~~~).*?^\1[^\n]*$", re.MULTILINE | re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(\s*([^)\s]+)")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
+# Covers both canonical markers and the spaced ``> > > > > > >`` form left by
+# a bad merge in docs/ROADMAP.md and docs/CONFIGURATION.md.
+CONFLICT_START_END_RE = re.compile(r"^(?:<{7}|>{7}|(?:> ){6}>)(?:\s|$)")
 EXPLICIT_ANCHOR_RE = re.compile(r"""<a\s+(?:id|name)=["']([^"']+)["']""", re.IGNORECASE)
 
 
@@ -74,6 +78,14 @@ def markdown_files() -> list[Path]:
     return [p for p in files if p.exists() and not p.is_symlink()]
 
 
+def display_path(path: Path) -> str:
+    """Readable path in diagnostics, also for files passed explicitly outside ROOT."""
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 class AnchorIndex:
     """Cached heading/anchor lookup for Markdown link targets."""
 
@@ -108,7 +120,25 @@ def main(argv: list[str]) -> int:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         text = FENCE_RE.sub("", text)
-        for line_no, line in enumerate(text.splitlines(), start=1):
+        lines = text.splitlines()
+        markers = [
+            line_no
+            for line_no, line in enumerate(lines, start=1)
+            if CONFLICT_START_END_RE.match(INLINE_CODE_RE.sub("", line))
+        ]
+        if markers:
+            # The separator is only suspicious when a real conflict block is
+            # present; a setext heading may legitimately underline with '='.
+            markers.extend(
+                line_no
+                for line_no, line in enumerate(lines, start=1)
+                if line == "======="
+            )
+            for line_no in sorted(markers):
+                errors.append(
+                    f"{display_path(path)}:{line_no}: unresolved merge conflict marker"
+                )
+        for line_no, line in enumerate(lines, start=1):
             for match in LINK_RE.finditer(INLINE_CODE_RE.sub("", line)):
                 link = match.group(1)
                 if link.startswith(("http://", "https://", "mailto:", "tel:")):
@@ -119,13 +149,13 @@ def main(argv: list[str]) -> int:
                 )
                 rel = target_part or path.name
                 if not target.exists():
-                    errors.append(f"{path.relative_to(ROOT)}:{line_no}: missing {rel}")
+                    errors.append(f"{display_path(path)}:{line_no}: missing {rel}")
                     continue
                 if fragment:
                     if fragment not in index.anchors(target):
                         errors.append(
-                            f"{path.relative_to(ROOT)}:{line_no}: no anchor "
-                            f"#{fragment} in {target.relative_to(ROOT)}"
+                            f"{display_path(path)}:{line_no}: no anchor "
+                            f"#{fragment} in {display_path(target)}"
                         )
 
     if errors:
@@ -134,7 +164,7 @@ def main(argv: list[str]) -> int:
             print(f"  {err}")
         return 1
     print(
-        f"[docs:links] {len(files)} markdown files checked; all internal links resolve."
+        f"[docs:links] {len(files)} markdown files checked; links resolve and no conflict markers remain."
     )
     return 0
 

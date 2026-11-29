@@ -32,9 +32,6 @@ or future work.
 
 ## Active queue
 
-<<<<<<< HEAD
-=======
-
 One row per phase, in working order. The detail for every item lives in its phase
 section below; this table exists so a reader knows where to start without reading
 the whole document.
@@ -47,7 +44,7 @@ the whole document.
 | 2 — Cache-quality loop              | ✅ complete                                                                             | —                                                                                  |
 | 3 — Serving performance             | ✅ complete                                                                             | —                                                                                  |
 | 4 — Open-core & commercialization   | Seams landed; the remaining portal/metering items are cloud-tier work outside this repo | —                                                                                  |
-| 5 — Gateway evolution               | ⏳ **one item open**: zero-retention mode & in-flight PII redaction                     | [Phase 5](#phase-5--gateway-evolution-protocol-expansion-optimization--governance) |
+| 5 — Gateway evolution               | ✅ complete                                                                             | —                                                                                  |
 | 6 — Interop & SDK parity            | ✅ complete (2026-11-18)                                                                | —                                                                                  |
 | 7 — SaaS operations & compliance    | ⏳ planned                                                                              | [Phase 7](#phase-7--saas-operations--compliance)                                   |
 | 8 — Data plane & commercial surface | ⏳ planned; BYOK designed, not started                                                  | [Phase 8](#phase-8--data-plane--commercial-surface)                                |
@@ -67,51 +64,12 @@ poetry run pytest tests/contract/test_openapi_snapshot.py && poetry run pytest t
 
 **Explicitly out of scope:** OpenAI Responses API, Batch API, audio/image
 generation, an in-repo MCP endpoint, SSO/SCIM, the hosted portal, and Stripe
-metering. Zero-retention/PII redaction stays open under Phase 5, not duplicated
-here.
+metering. Zero-retention, PII redaction, and soft-steering guardrails are complete
+under Phase 5, not duplicated here.
 
 ---
 
 ## Landed
-
-> > > > > > > d3eed55760e3f292c1bc1bbfd3c7ad7805cb9017
-
-One row per phase, in working order. The detail for every item lives in its phase
-section below; this table exists so a reader knows where to start without reading
-the whole document.
-
-| Phase                               | State                                                                                   | Start here                                                                         |
-| ----------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 0 — OSS launch hygiene              | ✅ complete                                                                             | —                                                                                  |
-| 1 — Provider resilience             | ✅ complete                                                                             | —                                                                                  |
-| 1.5 — Shadow cache pipeline         | ✅ complete                                                                             | —                                                                                  |
-| 2 — Cache-quality loop              | ✅ complete                                                                             | —                                                                                  |
-| 3 — Serving performance             | ✅ complete                                                                             | —                                                                                  |
-| 4 — Open-core & commercialization   | Seams landed; the remaining portal/metering items are cloud-tier work outside this repo | —                                                                                  |
-| 5 — Gateway evolution               | ⏳ **one item open**: zero-retention mode & in-flight PII redaction                     | [Phase 5](#phase-5--gateway-evolution-protocol-expansion-optimization--governance) |
-| 6 — Interop & SDK parity            | ✅ complete (2026-11-18)                                                                | —                                                                                  |
-| 7 — SaaS operations & compliance    | ⏳ planned                                                                              | [Phase 7](#phase-7--saas-operations--compliance)                                   |
-| 8 — Data plane & commercial surface | ⏳ planned; BYOK designed, not started                                                  | [Phase 8](#phase-8--data-plane--commercial-surface)                                |
-| 9 — Cache backend portability       | ⏸ tracked, not scheduled                                                                | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense-first)                |
-
-**Rules:**
-
-1. Work top to bottom. Implement one item, or one clearly bounded slice, at a time.
-2. Preserve the non-negotiable invariants: fail-open caching, non-owner Postgres
-   role for RLS, and no in-process embeddings (`AGENTS.md`).
-3. Every route or schema change updates and verifies
-   `tests/contract/test_openapi_snapshot.py`.
-
-**Baseline quality gate:**
-`poetry run python -m compileall api/app &&
-poetry run pytest tests/contract/test_openapi_snapshot.py && poetry run pytest tests/`.
-
-<<<<<<< HEAD
-**Explicitly out of scope:** OpenAI Responses API, Batch API, audio/image
-generation, an in-repo MCP endpoint, SSO/SCIM, the hosted portal, and Stripe
-metering. Zero-retention/PII redaction stays open under Phase 5, not duplicated
-here.
-=======
 
 ### Multi-tenancy and identity
 
@@ -199,9 +157,9 @@ here.
       `CHANGELOG.md`; GitHub Actions (backend + UI CI, Docker buildx/Trivy,
       release-drafter) and issue templates; general `.env` ignore patterns,
       qdrant one-offs under `app/scripts/`.
-- [x] **Test suite & documentation set**: ~512-test suite (495 passing today; 17
-      Postgres-dependent tests skip without a reachable database), co-located under
-      `api/app/modules/*/tests/` plus `tests/{integration,contract}/`;
+- [x] **Test suite & documentation set**: co-located under
+      `api/app/modules/*/tests/` plus `tests/{integration,contract}/`; Postgres-dependent
+      integration tests skip when no baseline database is reachable;
       documentation set in `docs/` (architecture, API reference, configuration,
       data model, development).
 - [x] **CI quality, security & contract gates** _(2026-11-06)_: CI triggers on
@@ -211,8 +169,6 @@ here.
       dependency review plus `pip-audit` / `npm audit`; a weekly security cron
       (`.github/workflows/security.yml`); and Dependabot automation with auto-merge
       disabled pending review.
-
-> > > > > > > d3eed55760e3f292c1bc1bbfd3c7ad7805cb9017
 
 ---
 
@@ -234,6 +190,8 @@ Phases 0 through 4 are complete and archived; the plan below starts at the
 first phase with open or planned work.
 
 ### Phase 5 — Gateway Evolution: Protocol Expansion, Optimization & Governance
+
+**Status: ✅ complete (2026-11-26).** All five items below have landed.
 
 Expanding Echo Gate's gateway surface, prompt efficiency, and safety guardrails, drawing on battle-tested design patterns from modern open-source LLM gateways.
 
@@ -485,7 +443,7 @@ reuses the existing auth, quota, metering, RLS, and observability layers.
 audio/image generation, and an in-repo MCP endpoint (the external MCP server
 decision stands). SSO/SCIM, the hosted portal, and Stripe metering remain
 cloud-tier Phase 4 work. Zero-retention mode, the PII scrubber, and
-soft-steering guardrails remain open under P3 and are not duplicated here.
+soft-steering guardrails landed under Phase 5 and are not duplicated here.
 
 ---
 

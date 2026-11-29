@@ -28,6 +28,7 @@ _ENV_KEYS = (
     "USE_QDRANT_SEMANTIC_MATCHING",
     "INFERENCE_ENABLED",
     "INFERENCE_BASE_URL",
+    "INFERENCE_EMBEDDING_DIM",
     "INFERENCE_EMBED_URL",
     "INFERENCE_RERANK_URL",
     "INFERENCE_RELEVANCE_URL",
@@ -318,11 +319,14 @@ class TestStepByStepServiceInit(_EnvIsolatedTest):
         resp.model_dump = MagicMock(return_value={"choices": []})
         resp.system_fingerprint = None
 
-        point_id, ttl = await router.save_to_qdrant_cache(
-            request=req,
-            response=resp,
-            save_to_qdrant=True,
-        )
+        # This test checks service wiring, not value-aware retention. Pin the
+        # feature off so the TTL is the base TTL regardless of ambient config.
+        with patch.object(config, "CACHE_RETENTION_ENABLED", False):
+            point_id, ttl = await router.save_to_qdrant_cache(
+                request=req,
+                response=resp,
+                save_to_qdrant=True,
+            )
         self.assertEqual(point_id, "pt-1")
         self.assertEqual(ttl, config.DEFAULT_CACHE_TTL_SECONDS)
         self.assertEqual(

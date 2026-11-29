@@ -1,9 +1,15 @@
+import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.core.completion_headers import (
+    apply_prompt_optimization_header,
+    completion_headers,
+    parse_timeout_budget,
+)
 from app.core.constants import CACHE_PREFER_INSTANT, EchoGateHeaders
 from app.core.dependencies import get_llm_router_service
 from app.core.error_classification import classify_provider_error
@@ -27,9 +33,6 @@ from app.modules.chat.chat_schema import (
     format_sse_event,
 )
 from app.modules.llm.llm_router_service import LlmRouterService
-from app.modules.prompt_optimization.prompt_optimization_schema import (
-    PromptOptimizationConfig,
-)
 from app.modules.tenant_policy.tenant_policy_service import TenantPolicyService
 
 
@@ -93,52 +96,13 @@ async def create_chat_completion(
     apply_request_directives(request, http_request.headers)
     policy_svc = getattr(llmRouterService, "tenant_policy_service", None)
     if isinstance(policy_svc, TenantPolicyService):
-        policy_svc.resolve_and_apply(request)
+        await asyncio.to_thread(policy_svc.resolve_and_apply_once, request)
     enforce_anonymous_provider_access(http_request, request)
 
     api_key = getattr(http_request.state, "api_key", None)
 
-    budget_header = http_request.headers.get(EchoGateHeaders.TIMEOUT_BUDGET_MS)
-    timeout_budget_ms: float | None = None
-    if budget_header:
-        try:
-            timeout_budget_ms = float(budget_header.strip())
-        except ValueError:
-            pass
-
-    opt_header = http_request.headers.get(
-        EchoGateHeaders.PROMPT_OPTIMIZATION
-    ) or http_request.headers.get("X-Prompt-Optimization")
-
-    if request.prompt_optimization is None and opt_header:
-        val = opt_header.strip().lower()
-        ccr_turns_header = http_request.headers.get(
-            EchoGateHeaders.PROMPT_OPTIMIZATION_CCR_TURNS
-        )
-        ccr_turns = (
-            int(ccr_turns_header.strip())
-            if ccr_turns_header and ccr_turns_header.strip().isdigit()
-            else 5
-        )
-        if val in ("true", "1", "yes", "on"):
-            request.prompt_optimization = PromptOptimizationConfig(
-                enabled=True,
-                ccr_keep_last_n_turns=ccr_turns,
-            )
-        elif val in ("false", "0", "no", "off"):
-            request.prompt_optimization = PromptOptimizationConfig(enabled=False)
-        else:
-            strategies = [s.strip().lower() for s in val.split(",")]
-            request.prompt_optimization = PromptOptimizationConfig(
-                enabled=True,
-                whitespace="whitespace" in strategies,
-                session_dedup="session-dedup" in strategies,
-                json_table="json-table" in strategies,
-                ccr="ccr" in strategies,
-                ccr_keep_last_n_turns=ccr_turns,
-                headroom_trim="headroom-trim" in strategies or "headroom" in strategies,
-                compress="compress" in strategies,
-            )
+    timeout_budget_ms = parse_timeout_budget(http_request)
+    apply_prompt_optimization_header(request, http_request)
 
     if request.stream:
         # `X-Cache-Prefer: instant` lets a caller that only wants the answer skip
@@ -232,52 +196,18 @@ async def create_chat_completion(
                 yield format_sse_event(error_payload)
                 yield SSE_DONE_EVENT
 
-        quota_status = getattr(http_request.state, "quota_status", None)
         stream_headers = {
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             EchoGateHeaders.ACCEL_BUFFERING: "no",
-            # The router tags the first chunk with the state that produced it
-            # (cache, primary, or fallback) before any bytes are streamed.
-            EchoGateHeaders.GATEWAY_DEGRADATION: getattr(
-                first_chunk, "_degradation_state", None
-            )
-            or "none",
         }
-        if request.cache_bypassed:
-            stream_headers[EchoGateHeaders.CACHE] = "BYPASS"
-        elif (
-            first_chunk
-            and getattr(first_chunk, "cache_info", None)
-            and (
-                first_chunk.cache_info.get("cache_hit")
-                or first_chunk.cache_info.get("matched")
+        stream_headers.update(
+            completion_headers(
+                request=request,
+                response=first_chunk,
+                quota_status=getattr(http_request.state, "quota_status", None),
             )
-        ):
-            stream_headers[EchoGateHeaders.CACHE] = "HIT"
-        else:
-            stream_headers[EchoGateHeaders.CACHE] = "MISS"
-        # A StreamingResponse replaces the injected Response, so the quota guard's
-        # X-RateLimit-* headers have to be re-applied here.
-        if hasattr(quota_status, "to_headers"):
-            stream_headers.update(quota_status.to_headers())
-        if request.disable_log:
-            stream_headers[EchoGateHeaders.DISABLE_LOG] = "true"
-
-        first_opt = getattr(first_chunk, "_prompt_optimization_result", None)
-        if first_opt and first_opt.applied:
-            stream_headers[EchoGateHeaders.PROMPT_OPTIMIZATION] = "applied"
-            stream_headers[EchoGateHeaders.PROMPT_SAVINGS] = (
-                f"tokens={first_opt.tokens_saved},chars={first_opt.chars_saved}"
-            )
-        first_pii = getattr(first_chunk, "_pii_scrubbing_result", None)
-        if first_pii and first_pii.applied:
-            stream_headers[EchoGateHeaders.PII_REDACTED] = first_pii.to_header_value()
-        first_guard = getattr(first_chunk, "_guardrail_result", None)
-        if first_guard and first_guard.applied:
-            guard_header = first_guard.to_header_value()
-            if guard_header:
-                stream_headers[EchoGateHeaders.GUARDRAIL_STATUS] = guard_header
+        )
 
         return StreamingResponse(
             sse_event_generator(),
@@ -293,31 +223,12 @@ async def create_chat_completion(
         llm_response = await llmRouterService.generate_completion(
             request, api_key=api_key
         )
-    degradation = getattr(llm_response, "_degradation_state", None) or "none"
-    http_response.headers[EchoGateHeaders.GATEWAY_DEGRADATION] = degradation
-    opt_res = getattr(llm_response, "_prompt_optimization_result", None)
-    if opt_res and opt_res.applied:
-        http_response.headers[EchoGateHeaders.PROMPT_OPTIMIZATION] = "applied"
-        http_response.headers[EchoGateHeaders.PROMPT_SAVINGS] = (
-            f"tokens={opt_res.tokens_saved},chars={opt_res.chars_saved}"
-        )
-    pii_res = getattr(llm_response, "_pii_scrubbing_result", None)
-    if pii_res and pii_res.applied:
-        http_response.headers[EchoGateHeaders.PII_REDACTED] = pii_res.to_header_value()
-    guard_res = getattr(llm_response, "_guardrail_result", None)
-    if guard_res and guard_res.applied:
-        guard_header = guard_res.to_header_value()
-        if guard_header:
-            http_response.headers[EchoGateHeaders.GUARDRAIL_STATUS] = guard_header
-    cache_info = getattr(llm_response, "cache_info", None) or {}
-    if request.cache_bypassed:
-        http_response.headers[EchoGateHeaders.CACHE] = "BYPASS"
-    elif cache_info.get("matched"):
-        http_response.headers[EchoGateHeaders.CACHE] = "HIT"
-    else:
-        http_response.headers[EchoGateHeaders.CACHE] = "MISS"
-    if request.disable_log:
-        http_response.headers[EchoGateHeaders.DISABLE_LOG] = "true"
+    for name, value in completion_headers(
+        request=request,
+        response=llm_response,
+        quota_status=getattr(http_request.state, "quota_status", None),
+    ).items():
+        http_response.headers[name] = value
 
     return llm_response
 

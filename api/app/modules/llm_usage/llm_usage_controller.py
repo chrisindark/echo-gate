@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.guards import api_key_auth_guard, require_admin_scope
 from app.core.responses import BaseAPIResponse
 from app.modules.llm_usage.llm_usage_schema import (
     LlmUsageLogCreate,
@@ -18,8 +19,16 @@ logger = logging.getLogger(__name__)
 
 api_v1_router = APIRouter(prefix="/api/v1/llm-usage", tags=["Llm-usage"])
 
+# Usage reads are tenant-scoped; writes and the cost job are operator-only.
+RequireUsageWrite = require_admin_scope("usage:write")
+_ADMIN_SECURITY = {"security": [{"AdminApiKeyAuth": []}]}
 
-@api_v1_router.get("/", response_model=BaseAPIResponse[list[LlmUsageLogResponse]])
+
+@api_v1_router.get(
+    "/",
+    response_model=BaseAPIResponse[list[LlmUsageLogResponse]],
+    dependencies=[Depends(api_key_auth_guard)],
+)
 def list_llm_usage_logs(
     start_time: datetime | None = None,
     end_time: datetime | None = None,
@@ -38,7 +47,11 @@ def list_llm_usage_logs(
     return BaseAPIResponse.success_response(result)
 
 
-@api_v1_router.get("/{log_id}", response_model=BaseAPIResponse[LlmUsageLogResponse])
+@api_v1_router.get(
+    "/{log_id}",
+    response_model=BaseAPIResponse[LlmUsageLogResponse],
+    dependencies=[Depends(api_key_auth_guard)],
+)
 def get_llm_usage_log(
     log_id: int, db: Session = Depends(get_db), db_read: Session = Depends(get_db)
 ):
@@ -58,6 +71,8 @@ def get_llm_usage_log(
     "/",
     response_model=BaseAPIResponse[LlmUsageLogResponse],
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(RequireUsageWrite)],
+    openapi_extra=_ADMIN_SECURITY,
 )
 def create_llm_usage_log(
     log_data: LlmUsageLogCreate,
@@ -81,7 +96,12 @@ def create_llm_usage_log(
         )
 
 
-@api_v1_router.put("/{log_id}", response_model=BaseAPIResponse[LlmUsageLogResponse])
+@api_v1_router.put(
+    "/{log_id}",
+    response_model=BaseAPIResponse[LlmUsageLogResponse],
+    dependencies=[Depends(RequireUsageWrite)],
+    openapi_extra=_ADMIN_SECURITY,
+)
 def update_llm_usage_log(
     log_id: int,
     log_data: LlmUsageLogUpdate,
@@ -110,7 +130,11 @@ def update_llm_usage_log(
 
 
 @api_v1_router.delete(
-    "/{log_id}", response_model=BaseAPIResponse[None], status_code=status.HTTP_200_OK
+    "/{log_id}",
+    response_model=BaseAPIResponse[None],
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(RequireUsageWrite)],
+    openapi_extra=_ADMIN_SECURITY,
 )
 def delete_llm_usage_log(
     log_id: int, db: Session = Depends(get_db), db_read: Session = Depends(get_db)
@@ -139,6 +163,8 @@ def delete_llm_usage_log(
 @api_v1_router.post(
     "/calculate-costs",
     response_model=BaseAPIResponse[dict],
+    dependencies=[Depends(RequireUsageWrite)],
+    openapi_extra=_ADMIN_SECURITY,
 )
 def trigger_cost_calculation(
     background_tasks: BackgroundTasks,

@@ -5,6 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app.core.completion_headers import (
+    apply_prompt_optimization_header,
+    completion_headers,
+    parse_timeout_budget,
+)
 from app.core.constants import EchoGateHeaders
 from app.core.database import get_db
 from app.core.dependencies import get_llm_router_service
@@ -35,9 +40,6 @@ from app.modules.conversation.conversation_schema import (
 from app.modules.conversation.conversation_service import ConversationService
 from app.modules.llm.llm_router_service import LlmRouterService
 from app.modules.pii_scrubber.pii_scrubber_service import PiiScrubberService
-from app.modules.prompt_optimization.prompt_optimization_schema import (
-    PromptOptimizationConfig,
-)
 from app.modules.tenant_policy.tenant_policy_service import TenantPolicyService
 
 logger = logging.getLogger(__name__)
@@ -202,9 +204,9 @@ def _load_conversation_context(
 ):
     """Fetch conversation ownership and prior messages in one worker-thread call.
 
-    When ``release_transaction`` is True (streaming path), ends the read-only
-    transaction immediately via ``rollback()`` so the pooled connection is not
-    pinned ``IDLE IN TRANSACTION`` across the upstream LLM stream.
+    ``rollback()`` ends the read-only transaction immediately so the pooled
+    connection is not pinned ``IDLE IN TRANSACTION`` across the upstream LLM
+    call, streaming or not. ``record_turn`` starts a fresh transaction later.
     """
     svc = ConversationService(db)
     conv = svc.get_conversation(conversation_id, user_id=user_id, tenant_id=tenant_id)
@@ -243,7 +245,7 @@ async def chat_in_conversation(
         conversation_id,
         user_id,
         tenant_id,
-        release_transaction=bool(request.stream),
+        release_transaction=True,
     )
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -275,42 +277,10 @@ async def chat_in_conversation(
     apply_request_directives(chat_req, http_request.headers)
     policy_svc = getattr(llmService, "tenant_policy_service", None)
     if isinstance(policy_svc, TenantPolicyService):
-        await asyncio.to_thread(policy_svc.resolve_and_apply, chat_req)
+        await asyncio.to_thread(policy_svc.resolve_and_apply_once, chat_req)
     enforce_anonymous_provider_access(http_request, chat_req)
 
-    # Header-level prompt optimization parsing fallback
-    opt_header = http_request.headers.get(
-        EchoGateHeaders.PROMPT_OPTIMIZATION
-    ) or http_request.headers.get("X-Prompt-Optimization")
-
-    if chat_req.prompt_optimization is None and opt_header:
-        val = opt_header.strip().lower()
-        ccr_turns_header = http_request.headers.get(
-            EchoGateHeaders.PROMPT_OPTIMIZATION_CCR_TURNS
-        )
-        ccr_turns = (
-            int(ccr_turns_header.strip())
-            if ccr_turns_header and ccr_turns_header.strip().isdigit()
-            else 5
-        )
-        if val in ("true", "1", "yes", "on"):
-            chat_req.prompt_optimization = PromptOptimizationConfig(
-                enabled=True,
-                ccr_keep_last_n_turns=ccr_turns,
-            )
-        elif val in ("false", "0", "no", "off"):
-            chat_req.prompt_optimization = PromptOptimizationConfig(enabled=False)
-        else:
-            strategies = [s.strip().lower() for s in val.split(",")]
-            chat_req.prompt_optimization = PromptOptimizationConfig(
-                enabled=True,
-                whitespace="whitespace" in strategies,
-                session_dedup="session-dedup" in strategies,
-                json_table="json-table" in strategies,
-                ccr="ccr" in strategies,
-                ccr_keep_last_n_turns=ccr_turns,
-                headroom_trim="headroom-trim" in strategies or "headroom" in strategies,
-            )
+    apply_prompt_optimization_header(chat_req, http_request)
 
     api_key = getattr(http_request.state, "api_key", None)
     persisted_user_message = request.message
@@ -320,13 +290,7 @@ async def chat_in_conversation(
             scrubber.scrub_text, request.message
         )
 
-    budget_header = http_request.headers.get("X-Timeout-Budget-Ms")
-    timeout_budget_ms: float | None = None
-    if budget_header:
-        try:
-            timeout_budget_ms = float(budget_header.strip())
-        except ValueError:
-            pass
+    timeout_budget_ms = parse_timeout_budget(http_request)
 
     if request.stream:
         if timeout_budget_ms is not None:
@@ -361,8 +325,6 @@ async def chat_in_conversation(
                             accumulated_content.append(delta.content)
                     yield format_sse_event(chunk)
 
-                yield SSE_DONE_EVENT
-
                 full_reply = "".join(accumulated_content)
                 if getattr(chat_req, "disable_log", False):
                     logger.info(
@@ -370,6 +332,8 @@ async def chat_in_conversation(
                         conversation_id,
                     )
                 elif full_reply:
+                    # Persist before DONE: a client that sees the terminal event
+                    # must not have to keep the connection open for a DB write.
                     await asyncio.to_thread(
                         _persist_conversation_turn,
                         conversation_id=conversation_id,
@@ -384,6 +348,8 @@ async def chat_in_conversation(
                         "Streaming completion for conversation %s had no content; turn not persisted.",
                         conversation_id,
                     )
+
+                yield SSE_DONE_EVENT
             except Exception as e:
                 logger.error("Error during streaming conversation completion: %s", e)
                 provider = chat_req.service_name or "upstream"
@@ -402,48 +368,18 @@ async def chat_in_conversation(
                 yield format_sse_event(error_payload)
                 yield SSE_DONE_EVENT
 
-        quota_status = getattr(http_request.state, "quota_status", None)
         stream_headers = {
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             EchoGateHeaders.ACCEL_BUFFERING: "no",
-            EchoGateHeaders.GATEWAY_DEGRADATION: getattr(
-                first_chunk, "_degradation_state", None
-            )
-            or "none",
         }
-        if hasattr(quota_status, "to_headers"):
-            stream_headers.update(quota_status.to_headers())
-        if chat_req.cache_bypassed:
-            stream_headers[EchoGateHeaders.CACHE] = "BYPASS"
-        elif (
-            first_chunk
-            and getattr(first_chunk, "cache_info", None)
-            and (
-                first_chunk.cache_info.get("cache_hit")
-                or first_chunk.cache_info.get("matched")
+        stream_headers.update(
+            completion_headers(
+                request=chat_req,
+                response=first_chunk,
+                quota_status=getattr(http_request.state, "quota_status", None),
             )
-        ):
-            stream_headers[EchoGateHeaders.CACHE] = "HIT"
-        else:
-            stream_headers[EchoGateHeaders.CACHE] = "MISS"
-        if chat_req.disable_log:
-            stream_headers[EchoGateHeaders.DISABLE_LOG] = "true"
-
-        first_opt = getattr(first_chunk, "_prompt_optimization_result", None)
-        if first_opt and first_opt.applied:
-            stream_headers[EchoGateHeaders.PROMPT_OPTIMIZATION] = "applied"
-            stream_headers[EchoGateHeaders.PROMPT_SAVINGS] = (
-                f"tokens={first_opt.tokens_saved},chars={first_opt.chars_saved}"
-            )
-        first_pii = getattr(first_chunk, "_pii_scrubbing_result", None)
-        if first_pii and first_pii.applied:
-            stream_headers[EchoGateHeaders.PII_REDACTED] = first_pii.to_header_value()
-        first_guard = getattr(first_chunk, "_guardrail_result", None)
-        if first_guard and first_guard.applied:
-            guard_header = first_guard.to_header_value()
-            if guard_header:
-                stream_headers[EchoGateHeaders.GUARDRAIL_STATUS] = guard_header
+        )
 
         return StreamingResponse(
             sse_event_generator(),
@@ -459,31 +395,12 @@ async def chat_in_conversation(
     else:
         llm_response = await llmService.generate_completion(chat_req, api_key=api_key)
 
-    degradation = getattr(llm_response, "_degradation_state", None) or "none"
-    http_response.headers[EchoGateHeaders.GATEWAY_DEGRADATION] = degradation
-    opt_res = getattr(llm_response, "_prompt_optimization_result", None)
-    if opt_res and opt_res.applied:
-        http_response.headers[EchoGateHeaders.PROMPT_OPTIMIZATION] = "applied"
-        http_response.headers[EchoGateHeaders.PROMPT_SAVINGS] = (
-            f"tokens={opt_res.tokens_saved},chars={opt_res.chars_saved}"
-        )
-    pii_res = getattr(llm_response, "_pii_scrubbing_result", None)
-    if pii_res and pii_res.applied:
-        http_response.headers[EchoGateHeaders.PII_REDACTED] = pii_res.to_header_value()
-    guard_res = getattr(llm_response, "_guardrail_result", None)
-    if guard_res and guard_res.applied:
-        guard_header = guard_res.to_header_value()
-        if guard_header:
-            http_response.headers[EchoGateHeaders.GUARDRAIL_STATUS] = guard_header
-    cache_info = getattr(llm_response, "cache_info", None) or {}
-    if chat_req.cache_bypassed:
-        http_response.headers[EchoGateHeaders.CACHE] = "BYPASS"
-    elif cache_info.get("cache_hit"):
-        http_response.headers[EchoGateHeaders.CACHE] = "HIT"
-    else:
-        http_response.headers[EchoGateHeaders.CACHE] = "MISS"
-    if chat_req.disable_log:
-        http_response.headers[EchoGateHeaders.DISABLE_LOG] = "true"
+    for name, value in completion_headers(
+        request=chat_req,
+        response=llm_response,
+        quota_status=getattr(http_request.state, "quota_status", None),
+    ).items():
+        http_response.headers[name] = value
 
     # Guard content=None: extract assistant content and persist atomic turn
     assistant_content = None

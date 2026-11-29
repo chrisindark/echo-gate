@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -56,6 +57,16 @@ class LlmQuotaService:
     redis_service: RedisService
     _session_factory: SessionFactory | None
     _db_session: Session | None
+
+    # Rule lookups are shared across instances and cached briefly: the admin
+    # surface invalidates them on every write, so the TTL only bounds staleness
+    # from out-of-band database edits.
+    _limits_cache: dict[tuple, tuple[float, tuple[int | None, int | None]]] = {}
+    _limits_cache_ttl_seconds = 15.0
+
+    @classmethod
+    def clear_limits_cache(cls) -> None:
+        cls._limits_cache.clear()
 
     def __init__(
         self,
@@ -144,13 +155,21 @@ class LlmQuotaService:
         user: str | None = None,
         tenant_id: str | None = None,
     ) -> tuple[int | None, int | None]:
-        return await asyncio.to_thread(
+        key = (provider, model, user, tenant_id)
+        cached = self._limits_cache.get(key)
+        now = time.monotonic()
+        if cached is not None and cached[0] > now:
+            return cached[1]
+
+        limits = await asyncio.to_thread(
             self._query_applicable_limits,
             provider,
             model,
             user,
             tenant_id,
         )
+        self._limits_cache[key] = (now + self._limits_cache_ttl_seconds, limits)
+        return limits
 
     async def check_quota(
         self,

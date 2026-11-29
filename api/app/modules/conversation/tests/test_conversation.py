@@ -12,6 +12,7 @@ Tests the four core guarantees:
 """
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI
@@ -673,3 +674,86 @@ def test_chat_in_conversation_streaming_releases_db_transaction_before_stream():
         assert chat_res.status_code == 200
         assert "data: [DONE]" in chat_res.text
         assert len(rollback_events) >= 1
+
+
+def test_chat_in_conversation_non_streaming_releases_db_transaction_before_llm():
+    """Non-streaming chat must not hold a pooled connection across the provider call."""
+    app, _captured, router, SessionLocal = _create_test_app()
+    events: list[str] = []
+
+    def tracking_override_get_db():
+        db = SessionLocal()
+        orig_rollback = db.rollback
+
+        def wrapped_rollback():
+            events.append("rollback")
+            return orig_rollback()
+
+        db.rollback = wrapped_rollback  # type: ignore[method-assign]
+        try:
+            yield db
+        finally:
+            db.close()
+
+    original_completion = router.generate_completion
+
+    async def tracked_completion(*args, **kwargs):
+        events.append("llm")
+        return await original_completion(*args, **kwargs)
+
+    router.generate_completion = tracked_completion
+    app.dependency_overrides[get_db] = tracking_override_get_db
+
+    with TestClient(app) as client:
+        headers = {"X-Session-ID": "sess-nonstream-tx"}
+        create_res = client.post(
+            "/api/v1/conversations",
+            json={"title": "TX Release NonStream"},
+            headers=headers,
+        )
+        conv_id = create_res.json()["response"]["id"]
+        events.clear()
+
+        chat_res = client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "hi", "stream": False},
+            headers=headers,
+        )
+    assert chat_res.status_code == 200
+    assert "rollback" in events and "llm" in events
+    assert events.index("rollback") < events.index("llm")
+
+
+def test_streaming_persists_turn_before_done_event():
+    """A client must not see SSE DONE while the turn is still being written."""
+    app, _captured, _router, _SessionLocal = _create_test_app()
+    events: list[str] = []
+
+    def fake_persist(**kwargs):
+        events.append("persist")
+
+    with patch(
+        "app.modules.conversation.conversation_controller._persist_conversation_turn",
+        side_effect=fake_persist,
+    ):
+        with TestClient(app) as client:
+            headers = {"X-Session-ID": "sess-persist-order"}
+            create_res = client.post(
+                "/api/v1/conversations",
+                json={"title": "Persist Order"},
+                headers=headers,
+            )
+            conv_id = create_res.json()["response"]["id"]
+
+            with client.stream(
+                "POST",
+                f"/api/v1/conversations/{conv_id}/chat",
+                json={"model": "qwen3:8b", "message": "stream me", "stream": True},
+                headers=headers,
+            ) as response:
+                assert response.status_code == 200
+                for line in response.iter_lines():
+                    if "data: [DONE]" in line:
+                        assert "persist" in events
+
+    assert events == ["persist"]
