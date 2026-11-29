@@ -225,7 +225,7 @@ export function ConversationSidebar({
                             />
                             <button
                               type="submit"
-                              className="p-1 hover:text-emerald-500 text-muted-foreground"
+                              className="p-1 hover:text-success text-muted-foreground"
                               title="Save"
                             >
                               <Check className="w-3.5 h-3.5" />

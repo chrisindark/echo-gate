@@ -5,7 +5,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useSyncExternalStore,
 } from 'react';
 
@@ -30,12 +30,22 @@ export function useTheme(): ThemeContextValue {
   return context;
 }
 
+function syncThemeClass(theme: ThemeMode) {
+  document.documentElement.classList.toggle('dark', theme === 'dark');
+}
+
 function subscribe(onChange: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY) {
+      syncThemeClass(getSnapshot());
+    }
+    onChange();
+  };
   listeners.add(onChange);
-  window.addEventListener('storage', onChange);
+  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(onChange);
-    window.removeEventListener('storage', onChange);
+    window.removeEventListener('storage', onStorage);
   };
 }
 
@@ -48,8 +58,9 @@ function getSnapshot(): ThemeMode {
 }
 
 // Hydration must render the same value the server did; React re-reads the
-// client snapshot after hydration. layout.tsx applies the stored preference to
-// <html> before paint.
+// client snapshot after hydration. The DOM theme never depends on this value:
+// layout.tsx applies the stored preference to <html> before paint, and Radix
+// Theme inherits from that class.
 function getServerSnapshot(): ThemeMode {
   return 'dark';
 }
@@ -57,9 +68,11 @@ function getServerSnapshot(): ThemeMode {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-  }, [theme]);
+  // layout.tsx applies the stored theme before paint. Re-apply here because
+  // React Strict Mode clears attributes it does not own on dev remounts.
+  useLayoutEffect(() => {
+    syncThemeClass(getSnapshot());
+  }, []);
 
   const setTheme = useCallback((next: ThemeMode) => {
     try {
@@ -67,6 +80,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
+    syncThemeClass(next);
     listeners.forEach((listener) => listener());
   }, []);
 
@@ -77,7 +91,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <Theme
-      appearance={theme}
+      appearance="inherit"
       accentColor="blue"
       radius="medium"
       className="flex-1 flex flex-col min-h-full"

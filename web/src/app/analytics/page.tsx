@@ -347,7 +347,7 @@ export default function AnalyticsPage() {
   if (error && !data) {
     return (
       <div className="p-8 flex flex-col items-center justify-center h-full gap-4">
-        <div className="text-red-500 font-medium">
+        <div className="text-danger font-medium">
           Error loading analytics: {error}
         </div>
         <button
@@ -379,9 +379,9 @@ export default function AnalyticsPage() {
         : 'Not ready';
   const readinessBadgeClass =
     readinessStatus === 'READY'
-      ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
+      ? 'bg-success-surface text-success border-success-border'
       : readinessStatus === 'WARMING_UP'
-        ? 'bg-amber-500/10 text-amber-600 border-amber-500/30'
+        ? 'bg-warning-surface text-warning border-warning-border'
         : 'bg-secondary text-muted-foreground border-border';
   const ReadinessIcon =
     readinessStatus === 'READY'
@@ -709,7 +709,7 @@ export default function AnalyticsPage() {
                 <Text size="2" weight="medium">
                   Cache Hit Rate
                 </Text>
-                <Zap className="h-4 w-4 text-emerald-500" />
+                <Zap className="h-4 w-4 text-success" />
               </Flex>
               <Box>
                 <Text size="7" weight="bold">
@@ -733,7 +733,7 @@ export default function AnalyticsPage() {
                 <Text size="2" weight="medium">
                   Avg. Gateway Latency
                 </Text>
-                <Clock className="h-4 w-4 text-blue-500" />
+                <Clock className="h-4 w-4 text-info" />
               </Flex>
               <Box>
                 <Text size="7" weight="bold">
@@ -754,7 +754,7 @@ export default function AnalyticsPage() {
                 <Text size="2" weight="medium">
                   Total Cost
                 </Text>
-                <Database className="h-4 w-4 text-purple-500" />
+                <Database className="h-4 w-4 text-violet" />
               </Flex>
               <Box>
                 <Text size="7" weight="bold">
@@ -799,8 +799,8 @@ export default function AnalyticsPage() {
             </Flex>
 
             {shadowError ? (
-              <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl flex items-start gap-3">
-                <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              <div className="p-3 bg-danger-surface border border-danger-border rounded-xl flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-danger shrink-0 mt-0.5" />
                 <div className="text-xs text-muted-foreground leading-relaxed">
                   <span className="font-semibold text-foreground">
                     Shadow telemetry unavailable.
@@ -851,7 +851,7 @@ export default function AnalyticsPage() {
                     <div className="text-[10px] text-muted-foreground uppercase font-medium">
                       Would-be hit rate
                     </div>
-                    <div className="text-xl font-bold font-mono mt-1 text-emerald-500">
+                    <div className="text-xl font-bold font-mono mt-1 text-success">
                       {shadowHitRatePct.toFixed(1)}%
                     </div>
                     <div className="text-[11px] text-muted-foreground mt-1">
@@ -871,10 +871,10 @@ export default function AnalyticsPage() {
                         shadowEquivalencePct === null
                           ? 'text-muted-foreground'
                           : shadowEquivalencePct >= 90
-                            ? 'text-emerald-500'
+                            ? 'text-success'
                             : shadowEquivalencePct >= 75
-                              ? 'text-amber-500'
-                              : 'text-rose-500'
+                              ? 'text-warning'
+                              : 'text-danger'
                       )}
                     >
                       {shadowEquivalencePct === null
@@ -892,7 +892,7 @@ export default function AnalyticsPage() {
                     <div className="text-[10px] text-muted-foreground uppercase font-medium">
                       Projected latency saved
                     </div>
-                    <div className="text-xl font-bold font-mono mt-1 text-blue-500">
+                    <div className="text-xl font-bold font-mono mt-1 text-info">
                       {shadow.projected_latency_saved_ms !== null
                         ? `${shadow.projected_latency_saved_ms.toLocaleString()} ms`
                         : '—'}
@@ -944,8 +944,8 @@ export default function AnalyticsPage() {
                 </div>
 
                 {shadowReadiness && shadowReadiness.reasons.length > 0 ? (
-                  <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-start gap-3 mt-3">
-                    <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                  <div className="p-3 bg-warning-surface border border-warning-border rounded-xl flex items-start gap-3 mt-3">
+                    <AlertTriangle className="w-5 h-5 text-warning shrink-0 mt-0.5" />
                     <div className="text-xs text-muted-foreground leading-relaxed">
                       <span className="font-semibold text-foreground">
                         What is keeping this from being ready:
@@ -967,8 +967,8 @@ export default function AnalyticsPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-start gap-3 mt-3">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+                  <div className="p-3 bg-success-surface border border-success-border rounded-xl flex items-start gap-3 mt-3">
+                    <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
                     <div className="text-xs text-muted-foreground leading-relaxed">
                       <span className="font-semibold text-foreground">
                         Shadow traffic supports active caching.
@@ -1042,10 +1042,10 @@ export default function AnalyticsPage() {
                 <Text size="2" weight="medium">
                   Cache Lookup Avg
                 </Text>
-                <Zap className="h-4 w-4 text-emerald-500" />
+                <Zap className="h-4 w-4 text-success" />
               </Flex>
               <Box>
-                <Text size="6" weight="bold" className="text-emerald-500">
+                <Text size="6" weight="bold" className="text-success">
                   {latency?.avg_cache_lookup_latency_ms !== null &&
                   latency?.avg_cache_lookup_latency_ms !== undefined
                     ? `${latency.avg_cache_lookup_latency_ms.toFixed(1)}ms`
@@ -1064,10 +1064,10 @@ export default function AnalyticsPage() {
                 <Text size="2" weight="medium">
                   LLM Provider Avg
                 </Text>
-                <Activity className="h-4 w-4 text-amber-500" />
+                <Activity className="h-4 w-4 text-warning" />
               </Flex>
               <Box>
-                <Text size="6" weight="bold" className="text-amber-500">
+                <Text size="6" weight="bold" className="text-warning">
                   {latency?.avg_provider_latency_ms !== null &&
                   latency?.avg_provider_latency_ms !== undefined
                     ? `${latency.avg_provider_latency_ms.toFixed(0)}ms`
@@ -1086,10 +1086,10 @@ export default function AnalyticsPage() {
                 <Text size="2" weight="medium">
                   Cache Speedup
                 </Text>
-                <TrendingDown className="h-4 w-4 text-emerald-500" />
+                <TrendingDown className="h-4 w-4 text-success" />
               </Flex>
               <Box>
-                <Text size="6" weight="bold" className="text-emerald-500">
+                <Text size="6" weight="bold" className="text-success">
                   {speedupRatio ? `${speedupRatio}x faster` : 'N/A'}
                 </Text>
                 <Text as="p" size="1" color="gray" mt="1">
@@ -1107,7 +1107,7 @@ export default function AnalyticsPage() {
                 <Text size="2" weight="medium">
                   Percentiles (P50 - P99)
                 </Text>
-                <Sparkles className="h-4 w-4 text-purple-500" />
+                <Sparkles className="h-4 w-4 text-violet" />
               </Flex>
               <Box>
                 <div className="flex items-baseline gap-2">
@@ -1154,7 +1154,7 @@ export default function AnalyticsPage() {
           <Card size="3" className="flex flex-col justify-between">
             <Box mb="4">
               <Heading size="4" className="flex items-center gap-2">
-                <Layers className="w-5 h-5 text-blue-500" />
+                <Layers className="w-5 h-5 text-info" />
                 Service Component Breakdown
               </Heading>
               <Text size="2" color="gray">
@@ -1222,7 +1222,7 @@ export default function AnalyticsPage() {
           <Card size="3" className="flex flex-col justify-between">
             <Box mb="4">
               <Heading size="4" className="flex items-center gap-2">
-                <Zap className="w-5 h-5 text-emerald-500" />
+                <Zap className="w-5 h-5 text-success" />
                 Latency by Routing Decision
               </Heading>
               <Text size="2" color="gray">
@@ -1237,12 +1237,12 @@ export default function AnalyticsPage() {
                 latency.by_routing_decision.map((route) => {
                   const isLlm = route.routing_decision === 'LLM';
                   const badgeColor = isLlm
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-500'
+                    ? 'border-warning-border bg-warning-surface text-warning'
                     : route.routing_decision === 'REDIS_EXACT'
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
+                      ? 'border-success-border bg-success-surface text-success'
                       : route.routing_decision === 'QDRANT_EXACT'
-                        ? 'border-blue-500/40 bg-blue-500/10 text-blue-500'
-                        : 'border-purple-500/40 bg-purple-500/10 text-purple-500';
+                        ? 'border-info-border bg-info-surface text-info'
+                        : 'border-violet-border bg-violet-surface text-violet';
 
                   return (
                     <div
@@ -1306,14 +1306,14 @@ export default function AnalyticsPage() {
               )}
 
               {/* Cache advantage callout */}
-              <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-start gap-3 mt-4">
-                <Sparkles className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+              <div className="p-3 bg-success-surface border border-success-border rounded-xl flex items-start gap-3 mt-4">
+                <Sparkles className="w-5 h-5 text-success shrink-0 mt-0.5" />
                 <div className="text-xs text-muted-foreground leading-relaxed">
                   <span className="font-semibold text-foreground">
                     Exact & Semantic cache hits
                   </span>{' '}
                   bypass model generation entirely, reducing latency by up to{' '}
-                  <span className="text-emerald-500 font-bold">95-99%</span> and
+                  <span className="text-success font-bold">95-99%</span> and
                   saving upstream API quotas.
                 </div>
               </div>
@@ -1352,7 +1352,7 @@ export default function AnalyticsPage() {
                         initial={{ height: 0 }}
                         animate={{ height: `${height}%` }}
                         transition={{ duration: 0.8, delay: 0.2 + i * 0.03 }}
-                        className="bg-blue-500/30 hover:bg-blue-500 transition-colors rounded-t-sm w-full relative min-h-[2px]"
+                        className="bg-info-surface hover:bg-blue-500 transition-colors rounded-t-sm w-full relative min-h-[2px]"
                       >
                         <div className="absolute -top-12 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-foreground text-background text-xs py-1.5 px-2.5 rounded-lg z-20 whitespace-nowrap shadow-lg pointer-events-none">
                           <div className="font-bold">
@@ -1388,7 +1388,7 @@ export default function AnalyticsPage() {
           <Card className="md:col-span-2 lg:col-span-4" size="3">
             <Box mb="4">
               <Heading size="4" className="flex items-center gap-2">
-                <Layers className="w-5 h-5 text-blue-500" />
+                <Layers className="w-5 h-5 text-info" />
                 Latency Breakdown Waterfall
               </Heading>
               <Text size="2" color="gray">
@@ -1472,7 +1472,7 @@ export default function AnalyticsPage() {
           <Card className="md:col-span-2 lg:col-span-3" size="3">
             <Box mb="4">
               <Heading size="4" className="flex items-center gap-2">
-                <Activity className="w-5 h-5 text-emerald-500" />
+                <Activity className="w-5 h-5 text-success" />
                 Routing Decision Distribution
               </Heading>
               <Text size="2" color="gray">
@@ -1672,7 +1672,7 @@ export default function AnalyticsPage() {
           <Card size="3">
             <Box mb="4">
               <Heading size="4" className="flex items-center gap-2">
-                <Zap className="w-5 h-5 text-emerald-500" />
+                <Zap className="w-5 h-5 text-success" />
                 Cache Hit Rate Over Time
               </Heading>
               <Text size="2" color="gray">
@@ -1731,7 +1731,7 @@ export default function AnalyticsPage() {
           <Card size="3">
             <Box mb="4">
               <Heading size="4" className="flex items-center gap-2">
-                <TrendingDown className="w-5 h-5 text-blue-500" />
+                <TrendingDown className="w-5 h-5 text-info" />
                 Cumulative Cost Avoided
               </Heading>
               <Text size="2" color="gray">
@@ -1809,7 +1809,7 @@ export default function AnalyticsPage() {
               <span className="text-muted-foreground">
                 Estimated total avoided
               </span>
-              <span className="font-mono font-bold text-blue-500">
+              <span className="font-mono font-bold text-info">
                 ${totalEstimatedSavings.toFixed(4)}
               </span>
             </div>
@@ -1826,7 +1826,7 @@ export default function AnalyticsPage() {
           <Card size="3">
             <Box mb="4">
               <Heading size="4" className="flex items-center gap-2">
-                <BrainCircuit className="w-5 h-5 text-purple-500" />
+                <BrainCircuit className="w-5 h-5 text-violet" />
                 Judge Evaluations
               </Heading>
               <Text size="2" color="gray">
@@ -1837,7 +1837,7 @@ export default function AnalyticsPage() {
               <div className="space-y-2">
                 <div className="flex justify-between text-sm">
                   <span className="font-medium">Avg Relevance Score</span>
-                  <span className="text-emerald-500 font-bold">
+                  <span className="text-success font-bold">
                     {evals?.avg_relevance_score !== null &&
                     evals?.avg_relevance_score !== undefined
                       ? `${evals.avg_relevance_score.toFixed(2)} / 5`
@@ -1858,7 +1858,7 @@ export default function AnalyticsPage() {
                   <span className="font-medium">
                     Avg Entailment / Groundedness
                   </span>
-                  <span className="text-blue-500 font-bold">
+                  <span className="text-info font-bold">
                     {evals?.avg_entailment_score !== null &&
                     evals?.avg_entailment_score !== undefined
                       ? `${evals.avg_entailment_score.toFixed(2)} / 5`
@@ -1877,7 +1877,7 @@ export default function AnalyticsPage() {
               <div className="space-y-2">
                 <div className="flex justify-between text-sm">
                   <span className="font-medium">Avg Contradiction Rate</span>
-                  <span className="text-rose-500 font-bold">
+                  <span className="text-danger font-bold">
                     {evals?.avg_contradiction_score !== null &&
                     evals?.avg_contradiction_score !== undefined
                       ? `${(evals.avg_contradiction_score * 100).toFixed(1)}%`
@@ -1896,10 +1896,10 @@ export default function AnalyticsPage() {
               <div className="space-y-2 pt-2 border-t border-border/50">
                 <div className="flex justify-between items-center text-sm">
                   <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-amber-500" />
+                    <AlertCircle className="w-4 h-4 text-warning" />
                     <span className="font-medium">False Positive Rate</span>
                   </div>
-                  <span className="text-amber-500 font-bold">
+                  <span className="text-warning font-bold">
                     {evals?.false_positive_rate !== undefined &&
                     evals?.false_positive_rate !== null
                       ? Number(evals.false_positive_rate).toFixed(1)

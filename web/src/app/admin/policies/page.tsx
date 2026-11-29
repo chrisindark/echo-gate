@@ -160,7 +160,7 @@ export default function TenantPoliciesAdminPage() {
         <div className="max-w-2xl mx-auto mt-10">
           <Card size="3" className="p-8 border-border/80 space-y-4 text-center">
             <div className="flex justify-center">
-              <div className="p-3 rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
+              <div className="p-3 rounded-xl bg-warning-surface text-warning border border-warning-border">
                 <ShieldAlert className="w-7 h-7" />
               </div>
             </div>
@@ -362,10 +362,10 @@ export default function TenantPoliciesAdminPage() {
         </div>
 
         {error && (
-          <Card size="2" className="p-4 border-red-500/30 bg-red-500/10">
+          <Card size="2" className="p-4 border-danger-border bg-danger-surface">
             <Flex gap="2" align="center">
-              <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-              <Text size="2" className="text-red-400 break-all">
+              <AlertCircle className="w-4 h-4 text-danger shrink-0" />
+              <Text size="2" className="text-danger break-all">
                 {error}
               </Text>
             </Flex>
@@ -375,11 +375,11 @@ export default function TenantPoliciesAdminPage() {
         {notice && (
           <Card
             size="2"
-            className="p-4 border-emerald-500/30 bg-emerald-500/10"
+            className="p-4 border-success-border bg-success-surface"
           >
             <Flex gap="2" align="center">
-              <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-              <Text size="2" className="text-emerald-400">
+              <Check className="w-4 h-4 text-success shrink-0" />
+              <Text size="2" className="text-success">
                 {notice}
               </Text>
             </Flex>
@@ -508,7 +508,7 @@ export default function TenantPoliciesAdminPage() {
                       weight="bold"
                       className="cursor-pointer flex items-center gap-1.5"
                     >
-                      <Database className="w-4 h-4 text-emerald-400" />
+                      <Database className="w-4 h-4 text-success" />
                       Allow Semantic &amp; Exact Caching
                     </Text>
                   </Flex>
@@ -541,7 +541,7 @@ export default function TenantPoliciesAdminPage() {
                       weight="bold"
                       className="cursor-pointer flex items-center gap-1.5"
                     >
-                      <EyeOff className="w-4 h-4 text-rose-400" />
+                      <EyeOff className="w-4 h-4 text-danger" />
                       Enforce Zero-Retention Mode
                     </Text>
                   </Flex>
@@ -633,7 +633,7 @@ export default function TenantPoliciesAdminPage() {
               </div>
 
               {formError && (
-                <Text size="2" className="text-red-400 block">
+                <Text size="2" className="text-danger block">
                   {formError}
                 </Text>
               )}

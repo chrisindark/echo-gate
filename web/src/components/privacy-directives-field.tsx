@@ -64,7 +64,7 @@ export function PrivacyDirectivesField({
             htmlFor={disableLogId}
             className="cursor-pointer select-none flex items-center gap-1.5"
           >
-            <EyeOff className="w-4 h-4 text-rose-400" />
+            <EyeOff className="w-4 h-4 text-danger" />
             Zero-Retention Mode
           </Text>
         </Flex>
@@ -87,7 +87,7 @@ export function PrivacyDirectivesField({
             htmlFor={redactPiiId}
             className="cursor-pointer select-none flex items-center gap-1.5"
           >
-            <ShieldCheck className="w-4 h-4 text-sky-400" />
+            <ShieldCheck className="w-4 h-4 text-info" />
             Pre-Routing PII Scrubber
           </Text>
         </Flex>
@@ -105,7 +105,7 @@ export function PrivacyDirectivesField({
             htmlFor={guardrailsId}
             className="flex items-center gap-1.5"
           >
-            <ShieldAlert className="w-4 h-4 text-violet-400" />
+            <ShieldAlert className="w-4 h-4 text-violet" />
             Policy Guardrails
           </Text>
           <Select.Root

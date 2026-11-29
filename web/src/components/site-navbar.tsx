@@ -21,7 +21,7 @@ export function SiteNavbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, tenantId, isLoading, signOut } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { toggleTheme } = useTheme();
 
   const headerRef = useRef<HTMLElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
@@ -158,7 +158,7 @@ export function SiteNavbar() {
             <span className="text-sm font-bold tracking-tight text-foreground">
               Echo Gate
             </span>
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-mono text-emerald-400">
+            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-success-surface border border-success-border px-2 py-0.5 text-[10px] font-mono text-success">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               Cloud
             </span>
@@ -171,11 +171,8 @@ export function SiteNavbar() {
           aria-label="Toggle theme"
           className="shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-card hover:bg-muted text-foreground transition-colors cursor-pointer"
         >
-          {theme === 'dark' ? (
-            <Sun className="w-4 h-4" aria-hidden="true" />
-          ) : (
-            <Moon className="w-4 h-4" aria-hidden="true" />
-          )}
+          <Sun className="hidden h-4 w-4 dark:block" aria-hidden="true" />
+          <Moon className="block h-4 w-4 dark:hidden" aria-hidden="true" />
         </button>
 
         <nav className="site-nav flex items-center" aria-label="Primary">

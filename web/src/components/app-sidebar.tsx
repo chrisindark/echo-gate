@@ -39,7 +39,7 @@ export function AppSidebar() {
   const router = useRouter();
   const { apiKey, adminKey } = useApiKey();
   const { user, tenantId, signOut } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { toggleTheme } = useTheme();
   const isClient = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -274,7 +274,7 @@ export function AppSidebar() {
               className={cn(
                 'w-9 h-9 rounded-lg flex items-center justify-center border transition-colors',
                 user || apiKey
-                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400 hover:bg-emerald-500/20'
+                  ? 'bg-success-surface border-success-border text-success hover:bg-success-surface'
                   : 'bg-muted/50 border-border/80 text-muted-foreground hover:bg-muted'
               )}
             >
@@ -363,27 +363,25 @@ export function AppSidebar() {
                 className={cn(
                   'font-mono text-[10px] font-semibold px-2 py-0.5 rounded border truncate max-w-[120px]',
                   apiKey
-                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                    ? 'bg-success-surface text-success border-success-border'
                     : 'bg-muted text-muted-foreground border-border/80'
                 )}
               >
                 {apiKey ? 'configured' : 'anonymous'}
               </span>
             </div>
-            <div className="flex items-center justify-between text-[10px] text-muted-foreground/60 px-0.5">
+            <div className="flex items-center justify-between px-0.5 text-[10px] text-muted-foreground">
               <button
                 type="button"
                 onClick={toggleTheme}
                 title="Toggle theme"
                 aria-label="Toggle theme"
-                className="inline-flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 transition-colors cursor-pointer hover:text-foreground"
               >
-                {theme === 'dark' ? (
-                  <Sun className="w-3 h-3" />
-                ) : (
-                  <Moon className="w-3 h-3" />
-                )}
-                <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                <Sun className="hidden h-3 w-3 dark:block" aria-hidden="true" />
+                <Moon className="block h-3 w-3 dark:hidden" aria-hidden="true" />
+                <span className="dark:hidden">Dark</span>
+                <span className="hidden dark:inline">Light</span>
               </button>
               <span>Echo Gate v1.0</span>
               <Link

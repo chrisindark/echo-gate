@@ -312,14 +312,14 @@ export default function CacheExplorerPage() {
         </Card>
 
         {error && (
-          <Flex gap="2" align="start" className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-            <AlertCircle className="w-5 h-5 text-red-500 mt-0.5 shrink-0" />
-            <Text size="2" className="text-red-500 break-all">{error}</Text>
+          <Flex gap="2" align="start" className="p-3 bg-danger-surface border border-danger-border rounded-lg">
+            <AlertCircle className="w-5 h-5 text-danger mt-0.5 shrink-0" />
+            <Text size="2" className="text-danger break-all">{error}</Text>
           </Flex>
         )}
         {notice && (
-          <Flex gap="2" align="start" className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
-            <Text size="2" className="text-green-500 break-all">{notice}</Text>
+          <Flex gap="2" align="start" className="p-3 bg-success-surface border border-success-border rounded-lg">
+            <Text size="2" className="text-success break-all">{notice}</Text>
           </Flex>
         )}
 
@@ -515,9 +515,9 @@ export default function CacheExplorerPage() {
           </Text>
 
           {bulkError && (
-            <Flex gap="2" align="start" className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-              <AlertCircle className="w-5 h-5 text-red-500 mt-0.5 shrink-0" />
-              <Text size="2" className="text-red-500 break-all">{bulkError}</Text>
+            <Flex gap="2" align="start" className="p-3 bg-danger-surface border border-danger-border rounded-lg">
+              <AlertCircle className="w-5 h-5 text-danger mt-0.5 shrink-0" />
+              <Text size="2" className="text-danger break-all">{bulkError}</Text>
             </Flex>
           )}
           {bulkPlan && (
@@ -528,8 +528,8 @@ export default function CacheExplorerPage() {
             </Text>
           )}
           {bulkNotice && (
-            <Flex gap="2" align="start" className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
-              <Text size="2" className="text-green-500 break-all">{bulkNotice}</Text>
+            <Flex gap="2" align="start" className="p-3 bg-success-surface border border-success-border rounded-lg">
+              <Text size="2" className="text-success break-all">{bulkNotice}</Text>
             </Flex>
           )}
         </Card>

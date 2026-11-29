@@ -107,7 +107,7 @@ function TraceDetailContent() {
             size="3"
             className="p-8 text-center space-y-3 max-w-md mx-auto my-12"
           >
-            <div className="text-red-500 font-semibold text-base">
+            <div className="text-danger font-semibold text-base">
               Error Loading Trace
             </div>
             <div className="text-xs text-muted-foreground">{error}</div>

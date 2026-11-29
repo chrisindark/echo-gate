@@ -201,7 +201,7 @@ export function ApiKeysManager() {
             >
               {tenantId || 'Personal Tenant'}
             </Badge>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-success-surface text-success border border-success-border">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
               RLS Active
             </span>
@@ -419,7 +419,7 @@ export function ApiKeysManager() {
         onOpenChange={(open) => !open && setRevealedKey(null)}
       >
         <Dialog.Content maxWidth="520px">
-          <div className="flex items-center gap-2 mb-2 text-emerald-500">
+          <div className="flex items-center gap-2 mb-2 text-success">
             <Key className="w-5 h-5" />
             <Dialog.Title>API Key Generated</Dialog.Title>
           </div>
@@ -431,7 +431,7 @@ export function ApiKeysManager() {
           {revealedKey && (
             <div className="space-y-4">
               <div className="p-3 bg-muted/60 border border-border rounded-lg flex items-center justify-between gap-2">
-                <code className="text-xs font-mono break-all text-emerald-400 select-all">
+                <code className="text-xs font-mono break-all text-success select-all">
                   {revealedKey.api_key}
                 </code>
                 <button
@@ -457,8 +457,8 @@ export function ApiKeysManager() {
                 </button>
               </div>
 
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-200 text-xs flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-lg bg-warning-surface border border-warning-border text-warning text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                 <span>
                   Store this key safely in your environment variables. If you
                   lose it, you must rotate or generate a replacement.

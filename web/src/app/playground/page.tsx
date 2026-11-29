@@ -657,7 +657,7 @@ export default function Home() {
               </span>
             </div>
             <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="text-border">/</span>
+              <span className="text-muted-foreground">/</span>
               <span className="font-mono px-2 py-0.5 rounded bg-muted/60 border border-border/60 text-[11px] text-foreground font-medium">
                 {activeProvider && activeModel
                   ? `${formatProviderLabel(activeProvider)} / ${activeModel}`
@@ -666,12 +666,12 @@ export default function Home() {
                     : 'No models available'}
               </span>
               {promptOptimization && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-medium flex items-center gap-1">
+                <span className="px-1.5 py-0.5 rounded bg-success-surface text-success border border-success-border text-[10px] font-medium flex items-center gap-1">
                   <Sparkles className="w-3 h-3" /> Opt
                 </span>
               )}
               {responseFormatType !== 'text' && (
-                <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 text-[10px] font-medium flex items-center gap-1">
+                <span className="px-1.5 py-0.5 rounded bg-info-surface text-info border border-info-border text-[10px] font-medium flex items-center gap-1">
                   <Braces className="w-3 h-3" />{' '}
                   {responseFormatType === 'json_object'
                     ? 'JSON Mode'
@@ -712,8 +712,8 @@ export default function Home() {
                   loading
                     ? 'border-primary/30 bg-primary/10 text-primary'
                     : stopped
-                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-500'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
+                      ? 'border-warning-border bg-warning-surface text-warning'
+                      : 'border-success-border bg-success-surface text-success'
                 )}
                 aria-live="polite"
                 aria-atomic="true"
@@ -827,8 +827,8 @@ export default function Home() {
                               'px-2 py-1 rounded-md flex items-center gap-1.5 border',
                               cacheStatus === 'HIT' ||
                                 cacheStatus === 'DB RECOVERED'
-                                ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
-                                : 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                                ? 'bg-success-surface text-success border-success-border'
+                                : 'bg-warning-surface text-warning border-warning-border'
                             )}
                           >
                             <span
@@ -848,42 +848,42 @@ export default function Home() {
                           </div>
 
                           {latency !== null && (
-                            <div className="px-2 py-1 rounded-md bg-blue-500/10 text-blue-500 border border-blue-500/20 flex items-center gap-1.5">
+                            <div className="px-2 py-1 rounded-md bg-info-surface text-info border border-info-border flex items-center gap-1.5">
                               <Clock className="w-3.5 h-3.5" />
                               {latency}ms
                             </div>
                           )}
 
                           {cacheInfo?.source && (
-                            <div className="px-2 py-1 rounded-md bg-purple-500/10 text-purple-500 border border-purple-500/20 flex items-center gap-1.5">
+                            <div className="px-2 py-1 rounded-md bg-violet-surface text-violet border border-violet-border flex items-center gap-1.5">
                               <Database className="w-3.5 h-3.5" />
                               {cacheInfo.source}
                             </div>
                           )}
 
                           {stream && (
-                            <div className="px-2 py-1 rounded-md bg-teal-500/10 text-teal-400 border border-teal-500/20 flex items-center gap-1.5">
+                            <div className="px-2 py-1 rounded-md bg-cyan-surface text-cyan border border-cyan-border flex items-center gap-1.5">
                               <Sparkles className="w-3.5 h-3.5" />
                               STREAM
                             </div>
                           )}
 
                           {thinking && (
-                            <div className="px-2 py-1 rounded-md bg-violet-500/10 text-violet-400 border border-violet-500/20 flex items-center gap-1.5">
+                            <div className="px-2 py-1 rounded-md bg-violet-surface text-violet border border-violet-border flex items-center gap-1.5">
                               <Brain className="w-3.5 h-3.5" />
                               THINKING
                             </div>
                           )}
 
                           {promptSavings && (
-                            <div className="px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5">
+                            <div className="px-2 py-1 rounded-md bg-success-surface text-success border border-success-border flex items-center gap-1.5">
                               <Sparkles className="w-3.5 h-3.5" />
                               Optimized ({promptSavings})
                             </div>
                           )}
 
                           {responseFormatType !== 'text' && (
-                            <div className="px-2 py-1 rounded-md bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-1.5">
+                            <div className="px-2 py-1 rounded-md bg-violet-surface text-violet border border-violet-border flex items-center gap-1.5">
                               <Braces className="w-3.5 h-3.5" />
                               {responseFormatType === 'json_object'
                                 ? 'JSON MODE'
@@ -953,7 +953,7 @@ export default function Home() {
                               className="px-2 py-1 rounded bg-muted/60 hover:bg-muted border border-border text-foreground flex items-center gap-1 cursor-pointer transition-colors"
                             >
                               {copied ? (
-                                <Check className="w-3 h-3 text-emerald-400" />
+                                <Check className="w-3 h-3 text-success" />
                               ) : (
                                 <Copy className="w-3 h-3" />
                               )}
@@ -965,17 +965,17 @@ export default function Home() {
 
                       {/* Thinking Process Accordion */}
                       {thinkingContent && (
-                        <div className="mb-4 rounded-xl border border-violet-500/20 bg-violet-950/20 backdrop-blur-sm overflow-hidden transition-all">
+                        <div className="mb-4 rounded-xl border border-violet-border bg-violet-surface backdrop-blur-sm overflow-hidden transition-all">
                           <button
                             type="button"
                             onClick={() => setIsThinkingOpen(!isThinkingOpen)}
-                            className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-violet-300 hover:bg-violet-500/10 transition-colors cursor-pointer select-none"
+                            className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-violet hover:bg-violet-surface transition-colors cursor-pointer select-none"
                           >
                             <div className="flex items-center gap-2">
                               <Brain
                                 className={cn(
-                                  'w-4 h-4 text-violet-400',
-                                  isThinking && 'animate-pulse text-violet-300'
+                                  'w-4 h-4 text-violet',
+                                  isThinking && 'animate-pulse text-violet'
                                 )}
                               />
                               <span>
@@ -990,7 +990,7 @@ export default function Home() {
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-1.5 text-violet-400/80">
+                            <div className="flex items-center gap-1.5 text-violet">
                               <span className="text-[11px] opacity-75">
                                 {
                                   thinkingContent
@@ -1016,7 +1016,7 @@ export default function Home() {
                                 exit={{ height: 0, opacity: 0 }}
                                 transition={{ duration: 0.2 }}
                               >
-                                <div className="px-4 py-3 border-t border-violet-500/15 text-xs text-violet-200/90 whitespace-pre-wrap font-mono leading-relaxed bg-violet-950/10 max-h-64 overflow-y-auto">
+                                <div className="px-4 py-3 border-t border-violet-border text-xs text-violet whitespace-pre-wrap font-mono leading-relaxed bg-violet-surface max-h-64 overflow-y-auto">
                                   {thinkingContent}
                                   {isThinking && (
                                     <motion.span
@@ -1062,7 +1062,7 @@ export default function Home() {
                           />
                         </div>
                       ) : isJsonResponse && !rawView && formattedJson ? (
-                        <pre className="p-4 rounded-xl bg-muted/40 border border-border/60 font-mono text-sm overflow-x-auto leading-relaxed text-emerald-300 whitespace-pre">
+                        <pre className="p-4 rounded-xl bg-muted/40 border border-border/60 font-mono text-sm overflow-x-auto leading-relaxed text-success whitespace-pre">
                           <code>{formattedJson}</code>
                           {loading && (
                             <motion.span
@@ -1190,7 +1190,7 @@ export default function Home() {
                       <span>Loading models from gateway...</span>
                     </div>
                   ) : providers.length === 0 ? (
-                    <div className="p-3 rounded-lg border border-amber-500/25 bg-amber-500/10 text-xs text-amber-200">
+                    <div className="p-3 rounded-lg border border-warning-border bg-warning-surface text-xs text-warning">
                       No enabled providers/models returned by the gateway.
                     </div>
                   ) : (
@@ -1330,7 +1330,7 @@ export default function Home() {
                       htmlFor="thinking-check"
                       className="cursor-pointer select-none flex items-center gap-1.5"
                     >
-                      <Brain className="w-4 h-4 text-violet-400" />
+                      <Brain className="w-4 h-4 text-violet" />
                       Thinking / Reasoning Mode
                     </Text>
                   </Flex>
@@ -1370,7 +1370,7 @@ export default function Home() {
                       htmlFor="prompt-opt-check"
                       className="cursor-pointer select-none flex items-center gap-1.5"
                     >
-                      <Sparkles className="w-4 h-4 text-emerald-400" />
+                      <Sparkles className="w-4 h-4 text-success" />
                       Prompt Token Optimization
                     </Text>
                   </Flex>
@@ -1423,7 +1423,7 @@ export default function Home() {
                   </Flex>
 
                   {responseFormatType === 'json_object' && (
-                    <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300 leading-relaxed">
+                    <div className="p-3 rounded-lg bg-info-surface border border-info-border text-xs text-info leading-relaxed">
                       Constrains the model to return syntactically valid JSON.
                       Ensure your prompt asks for a JSON format output.
                     </div>
@@ -1506,11 +1506,11 @@ export default function Home() {
                           placeholder="Enter valid JSON Schema..."
                         />
                         {schemaError ? (
-                          <span className="text-[11px] text-red-400">
+                          <span className="text-[11px] text-danger">
                             ⚠ {schemaError}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-emerald-400 flex items-center gap-1">
+                          <span className="text-[11px] text-success flex items-center gap-1">
                             ✓ Valid JSON Schema
                           </span>
                         )}

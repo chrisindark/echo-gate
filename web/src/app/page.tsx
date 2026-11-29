@@ -21,42 +21,42 @@ const FEATURES = [
     title: '2-Tier Semantic & Exact Cache',
     description:
       'Sub-millisecond Redis exact match backed by Qdrant hybrid BM25 + dense vector search and cross-encoder reranking.',
-    accent: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
+    accent: 'text-info bg-info-surface border-info-border',
   },
   {
     icon: Braces,
     title: 'OpenAI & Anthropic Drop-In Parity',
     description:
       'Keep your existing SDKs. Change base_url and pass an eg_... API key for streaming, tool calls, JSON schemas, and vision.',
-    accent: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20',
+    accent: 'text-violet bg-violet-surface border-violet-border',
   },
   {
     icon: KeyRound,
     title: 'Multi-Tenant SaaS Auth & Keys',
     description:
       'Supabase Auth provisions isolated personal tenants with SHA-256 hashed API keys, one-time reveal, and 24h rotation grace periods.',
-    accent: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+    accent: 'text-success bg-success-surface border-success-border',
   },
   {
     icon: Sparkles,
     title: 'Prompt Token Optimization',
     description:
       'Lossless whitespace compaction, table serialization, context headroom trimming, and extractive compression before upstream calls.',
-    accent: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
+    accent: 'text-warning bg-warning-surface border-warning-border',
   },
   {
     icon: Activity,
     title: 'Trace Waterfalls & Analytics',
     description:
       'Inspect per-stage latency across Redis, embeddings, reranking, and upstream providers alongside cost-avoided dashboards.',
-    accent: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
+    accent: 'text-cyan bg-cyan-surface border-cyan-border',
   },
   {
     icon: ShieldCheck,
     title: 'Fail-Open Resilience & Postgres RLS',
     description:
       'If cache or inference dependencies degrade, requests automatically fall through to the upstream LLM while Postgres RLS isolates tenant data.',
-    accent: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
+    accent: 'text-violet bg-violet-surface border-violet-border',
   },
 ];
 
@@ -164,7 +164,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
           <div className="space-y-6">
             <div className="space-y-2">
-              <div className="text-xs font-mono uppercase tracking-wider text-emerald-400">
+              <div className="text-xs font-mono uppercase tracking-wider text-success">
                 3-Step SaaS Onboarding
               </div>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
@@ -275,7 +275,7 @@ export default function LandingPage() {
                 <Layers className="w-3.5 h-3.5 text-primary" />
                 <span>openai_quickstart.py</span>
               </div>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-success-surface text-success border border-success-border">
                 Drop-in Parity
               </span>
             </div>
