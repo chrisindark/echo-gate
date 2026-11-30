@@ -35,7 +35,6 @@
   "[json]": {
     "editor.defaultFormatter": "esbenp.prettier-vscode"
   },
-  "eslint.workingDirectories": [
-    "./ui"
-  ]
+  "eslint.workingDirectories": ["./ui"],
+  "python.analysis.diagnosticsSource": "Pylance + Pyrefly"
 }
