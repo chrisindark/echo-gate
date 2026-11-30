@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { ConversationItem } from '@/lib/conversations';
 import { cn } from '@/lib/utils';
@@ -51,6 +51,24 @@ function useClientTime(): number | null {
     subscribeToClock,
     () => clockNow,
     () => null
+  );
+}
+
+// Compact viewports render this sidebar as an overlay instead of an in-flow
+// column, so the conversation itself is never squeezed into a narrow strip.
+const COMPACT_VIEWPORT_QUERY = '(max-width: 767px)';
+
+function subscribeToViewport(onStoreChange: () => void) {
+  const query = window.matchMedia(COMPACT_VIEWPORT_QUERY);
+  query.addEventListener('change', onStoreChange);
+  return () => query.removeEventListener('change', onStoreChange);
+}
+
+function useIsCompactViewport(): boolean {
+  return useSyncExternalStore(
+    subscribeToViewport,
+    () => window.matchMedia(COMPACT_VIEWPORT_QUERY).matches,
+    () => false
   );
 }
 
@@ -108,9 +126,20 @@ export function ConversationSidebar({
   loading = false,
 }: ConversationSidebarProps) {
   const mountedTime = useClientTime();
+  const isCompact = useIsCompactViewport();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Escape closes the overlay drawer, matching native app behavior.
+  useEffect(() => {
+    if (!isOpen || !isCompact) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onToggle();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isCompact, onToggle]);
 
   const startEditing = (conv: ConversationItem, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -150,13 +179,30 @@ export function ConversationSidebar({
   return (
     <AnimatePresence>
       {isOpen && (
-        <motion.aside
-          initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 280, opacity: 1 }}
-          exit={{ width: 0, opacity: 0 }}
-          transition={{ duration: 0.2 }}
-          className="flex flex-col border-r border-border bg-card shrink-0 h-full overflow-hidden relative z-20"
-        >
+        <>
+          {isCompact && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={onToggle}
+              className="fixed inset-0 z-40 bg-background/70 backdrop-blur-xs md:hidden"
+              aria-hidden="true"
+            />
+          )}
+          <motion.aside
+            initial={isCompact ? { x: -24, opacity: 0 } : { width: 0, opacity: 0 }}
+            animate={isCompact ? { x: 0, opacity: 1 } : { width: 280, opacity: 1 }}
+            exit={isCompact ? { x: -24, opacity: 0 } : { width: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className={cn(
+              'flex flex-col bg-card overflow-hidden relative',
+              isCompact
+                ? 'fixed inset-y-0 left-0 z-50 w-[min(88vw,320px)] border-r border-border shadow-2xl portrait:inset-0 portrait:w-full portrait:border-r-0 portrait:shadow-none'
+                : 'h-full w-[280px] shrink-0 border-r border-border z-20'
+            )}
+            aria-label="Conversation history"
+          >
           {/* Header */}
           <div className="h-14 px-4 flex items-center justify-between border-b border-border shrink-0">
             <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
@@ -166,7 +212,7 @@ export function ConversationSidebar({
             <button
               onClick={onToggle}
               title="Collapse Conversations"
-              className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              className="p-2.5 md:p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
               <PanelLeftClose className="w-4 h-4" />
             </button>
@@ -175,7 +221,10 @@ export function ConversationSidebar({
             {/* New Chat Button */}
             <div className="p-3 border-b border-border">
               <button
-                onClick={onNewConversation}
+                onClick={() => {
+                  onNewConversation();
+                  if (isCompact) onToggle();
+                }}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-primary text-primary-foreground font-medium text-sm shadow-sm hover:bg-primary/90 transition-all cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -245,7 +294,10 @@ export function ConversationSidebar({
                       return (
                         <div
                           key={conv.id}
-                          onClick={() => onSelectConversation(conv.id)}
+                          onClick={() => {
+                            onSelectConversation(conv.id);
+                            if (isCompact) onToggle();
+                          }}
                           className={cn(
                             'group relative flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors',
                             isActive
@@ -282,7 +334,8 @@ export function ConversationSidebar({
               )}
             </div>
           </motion.aside>
-        )}
-      </AnimatePresence>
-    );
-  }
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
