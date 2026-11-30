@@ -9,9 +9,12 @@ from fastapi import Depends, Header, HTTPException, Request, Response, status
 
 from app.core.config import config
 from app.core.constants import EchoGateHeaders
-from app.core.dependencies import get_llm_quota_service
+from app.core.dependencies import (
+    get_llm_quota_service,
+    get_provider_credential_service,
+)
 from app.core.identity import api_key_from_headers, api_key_from_values
-from app.core.rls import ANONYMOUS_TENANT
+from app.core.rls import ANONYMOUS_TENANT, set_request_rls_context
 from app.core.supabase_jwt import (
     SupabaseJwtNotConfiguredError,
     decode_supabase_jwt,
@@ -40,6 +43,7 @@ class LlmQuotaGuard:
         x_api_key: str | None = Header(default=None),
         authorization: str | None = Header(default=None),
         llm_quota_service: LlmQuotaService = Depends(get_llm_quota_service),
+        provider_credential_service=Depends(get_provider_credential_service),
     ):
         api_key = api_key_from_values(x_api_key, authorization)
         provider = None
@@ -80,15 +84,28 @@ class LlmQuotaGuard:
         except Exception:
             logger.exception("Error reading request body")
 
-        # Check quota
-        quota_status = await llm_quota_service.check_quota(
-            api_key=api_key,
-            provider=provider,
-            model=model,
-            user=user,
-            tenant_id=tenant_id,
-            bucket_id=bucket_id,
-        )
+        # A tenant credential means the call spends the tenant's provider
+        # account, not the operator's quota capacity (ADR 0005, decision 7).
+        # Lookup failures stay fail-open to normal quota accounting.
+        byok_active = False
+        if config.BYOK_ENABLED and provider:
+            try:
+                byok_active = provider_credential_service.has_active_for_call(
+                    tenant_id, provider
+                )
+            except Exception:
+                logger.warning("BYOK quota check failed (ignored)", exc_info=True)
+
+        quota_status = None
+        if not byok_active:
+            quota_status = await llm_quota_service.check_quota(
+                api_key=api_key,
+                provider=provider,
+                model=model,
+                user=user,
+                tenant_id=tenant_id,
+                bucket_id=bucket_id,
+            )
 
         # Advertise the remaining budget so clients can self-throttle instead of
         # discovering the limit by being rejected. Stored on request.state because
@@ -430,6 +447,10 @@ class UserAuthGuard:
 
         request.state.user_id = session_identity.user_id
         request.state.tenant_id = session_identity.tenant_id
+        # The middleware resolved no gateway key for a JWT, so its RLS context
+        # is anonymous. Rebind it to the verified tenant before any endpoint
+        # touches an RLS-protected table (e.g. BYOK credentials).
+        set_request_rls_context(session_identity.tenant_id, session_identity.user_id)
         return session_identity
 
 

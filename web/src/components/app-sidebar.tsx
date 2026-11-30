@@ -402,15 +402,14 @@ export function AppSidebar() {
       {/* Mobile-only toggle button */}
       <button
         type="button"
-        onClick={() => setIsMobileOpen(!isMobileOpen)}
-        className="md:hidden fixed top-3 left-3 z-50 p-2 bg-card/90 backdrop-blur-xs border border-border rounded-lg shadow-sm hover:bg-muted text-foreground transition-colors cursor-pointer"
-        aria-label="Toggle navigation"
-      >
-        {isMobileOpen ? (
-          <X className="w-4 h-4" />
-        ) : (
-          <Menu className="w-4 h-4" />
+        onClick={() => setIsMobileOpen(true)}
+        className={cn(
+          'md:hidden fixed top-3 left-3 z-50 p-2 bg-card/90 backdrop-blur-xs border border-border rounded-lg shadow-sm hover:bg-muted text-foreground transition-colors cursor-pointer',
+          isMobileOpen && 'hidden'
         )}
+        aria-label="Open navigation"
+      >
+        <Menu className="w-4 h-4" />
       </button>
 
       {/* Mobile Drawer (Overlay) */}
@@ -425,12 +424,21 @@ export function AppSidebar() {
               className="md:hidden fixed inset-0 bg-background/80 backdrop-blur-xs z-40"
             />
             <motion.aside
-              initial={{ x: -280 }}
-              animate={{ x: 0 }}
-              exit={{ x: -280 }}
+              initial={{ x: -24, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: -24, opacity: 0 }}
               transition={{ type: 'spring', damping: 25, stiffness: 280 }}
-              className="md:hidden fixed top-0 left-0 bottom-0 w-64 bg-card border-r border-border z-50 flex flex-col shadow-2xl"
+              className="md:hidden fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-border bg-card shadow-2xl portrait:inset-0 portrait:w-full portrait:border-r-0 portrait:shadow-none"
+              aria-label="Navigation menu"
             >
+              <button
+                type="button"
+                onClick={() => setIsMobileOpen(false)}
+                className="absolute top-3 right-3 z-10 p-2 rounded-lg bg-card/90 border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer md:hidden"
+                aria-label="Close navigation"
+              >
+                <X className="w-4 h-4" />
+              </button>
               {sidebarContent(false)}
             </motion.aside>
           </>

@@ -22,8 +22,16 @@ from app.modules.chat.chat_schema import (
 from app.modules.llm.providers.common import (
     extract_http_error_detail as _extract_http_error_detail,
 )
+from app.modules.llm.providers.common import redact_secret
 
 logger = logging.getLogger(__name__)
+
+
+def _credential_from_headers(headers: dict[str, str]) -> str | None:
+    auth = headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:]
+    return headers.get("x-api-key")
 
 
 class OpenAICompatibleProvider:
@@ -46,11 +54,13 @@ class OpenAICompatibleProvider:
                 ) as response:
                     if response.status_code >= 400:
                         await response.aread()
+                        credential = _credential_from_headers(headers)
                         detail = _extract_http_error_detail(
-                            response, f"{service_label} error"
+                            response, f"{service_label} error", credential
                         )
                         logger.error(
-                            f"{service_label} returned HTTP error: {response.status_code} - {response.text}"
+                            f"{service_label} returned HTTP error: {response.status_code} - "
+                            f"{redact_secret(response.text, credential)}"
                         )
                         raise HTTPException(
                             status_code=response.status_code, detail=detail
@@ -90,9 +100,12 @@ class OpenAICompatibleProvider:
                                         and 400 <= err_code < 600
                                         else 502
                                     )
+                                    safe_msg = redact_secret(
+                                        err_msg, _credential_from_headers(headers)
+                                    )
                                     raise HTTPException(
                                         status_code=err_status,
-                                        detail=f"{service_label} stream error: {err_msg}",
+                                        detail=f"{service_label} stream error: {safe_msg}",
                                     )
                                 chunk_data.setdefault(
                                     "id", f"chatcmpl-{uuid.uuid4().hex}"

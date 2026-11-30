@@ -64,7 +64,11 @@ class LlmProviderService(
         if genai and self.gemini_api_key:
             self.gemini_client = genai.Client(api_key=self.gemini_api_key)
 
-    def service_availability(self) -> dict[str, bool]:
+    def service_availability(
+        self,
+        tenant_id: str | None = None,
+        byok_service=None,
+    ) -> dict[str, bool]:
         """Map every dispatchable service to whether this deployment can call it.
 
         Availability means *configured*: a provider with no credential (or no
@@ -72,8 +76,12 @@ class LlmProviderService(
         is handled by the router's retry, fallback, and circuit-breaker paths.
         This is deliberately not a health probe — model discovery must stay
         fast and must not depend on upstream uptime.
+
+        A tenant with an active BYOK credential for a provider makes that
+        provider available even when no platform credential is configured.
+        Lookup failures are fail-open here (model listing only).
         """
-        return {
+        availability = {
             "openai": bool(self.openai_api_key),
             "groq": bool(self.groq_api_key),
             "openrouter": bool(self.openrouter_api_key),
@@ -86,26 +94,60 @@ class LlmProviderService(
             "anthropic": bool(self.claude_api_key),
             "mock": True,
         }
+        if tenant_id and byok_service is not None:
+            for service_name in (
+                "openai",
+                "groq",
+                "openrouter",
+                "gemini",
+                "claude",
+            ):
+                if availability.get(service_name):
+                    continue
+                try:
+                    if byok_service.has_active_for_call(tenant_id, service_name):
+                        availability[service_name] = True
+                        if service_name == "gemini":
+                            availability["google-genai"] = True
+                        elif service_name == "claude":
+                            availability["anthropic"] = True
+                except Exception:
+                    logger.warning(
+                        "BYOK availability lookup failed for %s (ignored)",
+                        service_name,
+                        exc_info=True,
+                    )
+        return availability
 
     @log_latency()
     async def generate_completion(
-        self, request: ChatCompletionRequest, service_name: str | None = None
+        self,
+        request: ChatCompletionRequest,
+        service_name: str | None = None,
+        provider_api_key: str | None = None,
     ) -> ChatCompletionResponse:
         service = (
             service_name or request.service_name or config.DEFAULT_LLM_SERVICE
         ).lower()
+
+        def call(method):
+            # Keep the original single-argument call for platform credentials.
+            if provider_api_key is None:
+                return method(request)
+            return method(request, provider_api_key)
+
         if service in ["gemini", "google-genai"]:
-            return await self.generate_gemini_completion(request)
+            return await call(self.generate_gemini_completion)
         elif service == "openai":
-            return await self.generate_openai_completion(request)
+            return await call(self.generate_openai_completion)
         elif service == "groq":
-            return await self.generate_groq_completion(request)
+            return await call(self.generate_groq_completion)
         elif service == "openrouter":
-            return await self.generate_openrouter_completion(request)
+            return await call(self.generate_openrouter_completion)
         elif service == "ollama":
-            return await self.generate_ollama_completion(request)
+            return await call(self.generate_ollama_completion)
         elif service in ["claude", "anthropic"]:
-            return await self.generate_claude_completion(request)
+            return await call(self.generate_claude_completion)
         elif service == "mock":
             return self.generate_mock_response(request)
         else:
@@ -115,28 +157,37 @@ class LlmProviderService(
             )
 
     async def generate_stream(
-        self, request: ChatCompletionRequest, service_name: str | None = None
+        self,
+        request: ChatCompletionRequest,
+        service_name: str | None = None,
+        provider_api_key: str | None = None,
     ) -> AsyncIterator[ChatCompletionChunk]:
         service = (
             service_name or request.service_name or config.DEFAULT_LLM_SERVICE
         ).lower()
+
+        def call(method):
+            if provider_api_key is None:
+                return method(request)
+            return method(request, provider_api_key)
+
         if service in ["gemini", "google-genai"]:
-            async for chunk in self.generate_gemini_stream(request):
+            async for chunk in call(self.generate_gemini_stream):
                 yield chunk
         elif service == "openai":
-            async for chunk in self.generate_openai_stream(request):
+            async for chunk in call(self.generate_openai_stream):
                 yield chunk
         elif service == "groq":
-            async for chunk in self.generate_groq_stream(request):
+            async for chunk in call(self.generate_groq_stream):
                 yield chunk
         elif service == "openrouter":
-            async for chunk in self.generate_openrouter_stream(request):
+            async for chunk in call(self.generate_openrouter_stream):
                 yield chunk
         elif service == "ollama":
-            async for chunk in self.generate_ollama_stream(request):
+            async for chunk in call(self.generate_ollama_stream):
                 yield chunk
         elif service in ["claude", "anthropic"]:
-            async for chunk in self.generate_claude_stream(request):
+            async for chunk in call(self.generate_claude_stream):
                 yield chunk
         elif service == "mock":
             async for chunk in self.generate_mock_stream(request):

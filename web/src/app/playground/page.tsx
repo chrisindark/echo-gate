@@ -779,7 +779,7 @@ export default function Home() {
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, y: -20 }}
-                className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-4"
+                className="h-full flex flex-col items-center justify-center text-center max-w-full md:max-w-md mx-auto space-y-4"
               >
                 <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-2">
                   <Sparkles className="w-8 h-8" />

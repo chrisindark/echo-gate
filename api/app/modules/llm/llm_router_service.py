@@ -49,6 +49,7 @@ from app.core.degradation import (
 from app.core.error_classification import classify_provider_error
 from app.core.events import (
     emit_audit_failed,
+    emit_byok_credential_used,
     emit_cache_miss,
     emit_provider_failure,
 )
@@ -59,6 +60,7 @@ from app.core.prompt_identity import (
     compute_prompt_hash,
 )
 from app.core.retry import execute_with_retry
+from app.core.rls import ANONYMOUS_TENANT
 from app.core.telemetry import (
     ECHOGATE_CACHE_HIT,
     ECHOGATE_CONVERSATION_ID,
@@ -138,6 +140,11 @@ from app.modules.llm_usage.llm_usage_schema import LlmUsageLogCreate
 from app.modules.llm_usage.llm_usage_service import LlmUsageService
 from app.modules.pii_scrubber.pii_scrubber_service import PiiScrubberService
 from app.modules.prompt_optimization.prompt_optimizer import PromptOptimizer
+from app.modules.provider_credentials.provider_credentials_service import (
+    ProviderCredentialError,
+    ResolvedProviderCredential,
+    normalize_provider,
+)
 from app.modules.tenant_policy.tenant_policy_service import TenantPolicyService
 
 try:
@@ -235,6 +242,7 @@ class LlmRouterService:
         pii_scrubber: PiiScrubberService | None = None,
         guardrails_service: GuardrailsService | None = None,
         tenant_policy_service: TenantPolicyService | None = None,
+        provider_credential_service=None,
     ) -> None:
         self.llm_provider_service = llm_provider_service
         self.embedding_service = embedding_service
@@ -253,11 +261,72 @@ class LlmRouterService:
         self.pii_scrubber = pii_scrubber or PiiScrubberService()
         self.guardrails_service = guardrails_service or GuardrailsService()
         self.tenant_policy_service = tenant_policy_service
+        self.provider_credential_service = provider_credential_service
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._embedding_cache: OrderedDict[
             str, tuple[list[float] | None, dict[str, list] | None]
         ] = OrderedDict()
         self._max_embedding_cache_size = 1000
+
+    async def _resolve_byok_credential(
+        self, request: ChatCompletionRequest, service_name: str
+    ) -> ResolvedProviderCredential | None:
+        """Resolve a tenant credential once per request, before any upstream call.
+
+        A missing credential means the platform key may be used. A *present but
+        unusable* one raises a client-visible error instead of silently billing
+        the operator (ADR 0005, decision 5).
+        """
+        if (
+            self.provider_credential_service is None
+            or not config.BYOK_ENABLED
+            or not getattr(request, "tenant_id", None)
+        ):
+            return None
+        try:
+            return await asyncio.to_thread(
+                self.provider_credential_service.resolve_for_call,
+                request.tenant_id or ANONYMOUS_TENANT,
+                normalize_provider(service_name),
+            )
+        except ProviderCredentialError as exc:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "message": str(exc),
+                    "error_code": "byok_credential_unavailable",
+                },
+            ) from exc
+
+    @staticmethod
+    def _filter_byok_candidates(candidates, credential) -> list:
+        """A tenant key must never be replayed at a different provider."""
+        if credential is None:
+            return candidates
+        filtered = [
+            c
+            for c in candidates
+            if normalize_provider(c.service) == credential.provider
+        ]
+        if not filtered:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "message": (
+                        f"BYOK credential is for provider '{credential.provider}' "
+                        f"and cannot be used with '{candidates[0].service}'."
+                    ),
+                    "error_code": "byok_provider_mismatch",
+                },
+            )
+        return filtered
+
+    @staticmethod
+    def _breaker_key(service: str, credential) -> str:
+        """Scope breakers by credential so a bad tenant key cannot trip others."""
+        if credential is None:
+            return service
+        return f"{service}#byok:{credential.credential_id}"
 
     def clear_embedding_cache(self) -> None:
         self._embedding_cache.clear()
@@ -309,6 +378,8 @@ class LlmRouterService:
         api_key: str | None = None,
         exact_hash: str | None = None,
         timeout_budget_ms: float | None = None,
+        provider_api_key: str | None = None,
+        credential: ResolvedProviderCredential | None = None,
     ) -> tuple[ChatCompletionResponse | None, str, str]:
         max_retries = max_retries if max_retries is not None else config.LLM_MAX_RETRIES
         timeout_seconds = (
@@ -339,31 +410,36 @@ class LlmRouterService:
                     if hasattr(llm_req, key):
                         delattr(llm_req, key)
 
+                # Only pass the per-call key when one exists: lightweight test
+                # doubles implement the original single-argument signature.
+                def call_adapter(method):
+                    if provider_api_key is None:
+                        return method(llm_req)
+                    return method(llm_req, provider_api_key)
+
                 if svc in ["gemini", "google-genai"]:
-                    res = await self.llm_provider_service.generate_gemini_completion(
-                        llm_req
+                    res = await call_adapter(
+                        self.llm_provider_service.generate_gemini_completion
                     )
                 elif svc == "openai":
-                    res = await self.llm_provider_service.generate_openai_completion(
-                        llm_req
+                    res = await call_adapter(
+                        self.llm_provider_service.generate_openai_completion
                     )
                 elif svc == "groq":
-                    res = await self.llm_provider_service.generate_groq_completion(
-                        llm_req
+                    res = await call_adapter(
+                        self.llm_provider_service.generate_groq_completion
                     )
                 elif svc == "openrouter":
-                    res = (
-                        await self.llm_provider_service.generate_openrouter_completion(
-                            llm_req
-                        )
+                    res = await call_adapter(
+                        self.llm_provider_service.generate_openrouter_completion
                     )
                 elif svc == "ollama":
-                    res = await self.llm_provider_service.generate_ollama_completion(
-                        llm_req
+                    res = await call_adapter(
+                        self.llm_provider_service.generate_ollama_completion
                     )
                 elif svc in ["claude", "anthropic"]:
-                    res = await self.llm_provider_service.generate_claude_completion(
-                        llm_req
+                    res = await call_adapter(
+                        self.llm_provider_service.generate_claude_completion
                     )
                 else:
                     logger.error(f"Unsupported LLM service: {svc}")
@@ -412,6 +488,8 @@ class LlmRouterService:
                     },
                 )
 
+        candidates = self._filter_byok_candidates(candidates, credential)
+
         last_exception: BaseException | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -429,7 +507,9 @@ class LlmRouterService:
                 current_timeout = timeout_seconds
 
             # 2. Circuit breaker check
-            breaker = circuit_breaker_registry.get_breaker(candidate.service)
+            breaker = circuit_breaker_registry.get_breaker(
+                self._breaker_key(candidate.service, credential)
+            )
             if not breaker.can_execute():
                 logger.warning(
                     f"Circuit breaker for provider '{candidate.service}' is OPEN. Fast-skipping."
@@ -457,6 +537,15 @@ class LlmRouterService:
                         max_retries=max_retries if idx == 0 else 0,
                     )
                     breaker.record_success()
+                    if credential is not None:
+                        emit_byok_credential_used(
+                            credential_id=credential.credential_id,
+                            tenant_id=credential.tenant_id,
+                            provider=credential.provider,
+                            label=credential.label,
+                            key_suffix=credential.key_suffix,
+                            model=candidate.model,
+                        )
                     used_model = (
                         resp.model if (resp and resp.model) else candidate.model
                     )
@@ -600,6 +689,8 @@ class LlmRouterService:
         api_key: str | None = None,
         exact_hash: str | None = None,
         timeout_budget_ms: float | None = None,
+        provider_api_key: str | None = None,
+        credential: ResolvedProviderCredential | None = None,
     ) -> AsyncIterator[tuple[ChatCompletionChunk, str, str]]:
         """
         Streams chunks from the candidate providers (alias targets or primary+fallback).
@@ -657,6 +748,8 @@ class LlmRouterService:
                     },
                 )
 
+        candidates = self._filter_byok_candidates(candidates, credential)
+
         last_exception: BaseException | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -671,7 +764,9 @@ class LlmRouterService:
                     )
 
             # 2. Circuit breaker check
-            breaker = circuit_breaker_registry.get_breaker(candidate.service)
+            breaker = circuit_breaker_registry.get_breaker(
+                self._breaker_key(candidate.service, credential)
+            )
             if not breaker.can_execute():
                 logger.warning(
                     f"Circuit breaker for provider '{candidate.service}' is OPEN. Fast-skipping stream candidate."
@@ -693,9 +788,16 @@ class LlmRouterService:
                     actual_service = candidate.service
                     actual_model = candidate.model
 
-                    candidate_stream = self.llm_provider_service.generate_stream(
-                        candidate_req, service_name=candidate.service
-                    )
+                    if provider_api_key is None:
+                        candidate_stream = self.llm_provider_service.generate_stream(
+                            candidate_req, service_name=candidate.service
+                        )
+                    else:
+                        candidate_stream = self.llm_provider_service.generate_stream(
+                            candidate_req,
+                            service_name=candidate.service,
+                            provider_api_key=provider_api_key,
+                        )
                     candidate_iter = candidate_stream.__aiter__()
                     first_chunk = None
                     content_emitted = False
@@ -876,6 +978,15 @@ class LlmRouterService:
                     # Only a stream that ran to completion proves the provider is
                     # healthy; the first chunk alone does not.
                     breaker.record_success()
+                    if credential is not None:
+                        emit_byok_credential_used(
+                            credential_id=credential.credential_id,
+                            tenant_id=credential.tenant_id,
+                            provider=credential.provider,
+                            label=credential.label,
+                            key_suffix=credential.key_suffix,
+                            model=candidate.model,
+                        )
                     return
 
             except BulkheadLimitExceededException as bhe:
@@ -2521,6 +2632,12 @@ class LlmRouterService:
                     fallback_model=config.FALLBACK_LLM_MODEL,
                     api_key=api_key,
                     exact_hash=exact_hash,
+                    provider_api_key=(
+                        getattr(request, "_byok_credential", None).secret
+                        if getattr(request, "_byok_credential", None)
+                        else None
+                    ),
+                    credential=getattr(request, "_byok_credential", None),
                 )
             except Exception:
                 logger.warning(
@@ -2675,6 +2792,9 @@ class LlmRouterService:
         status_code: int = 200,
         error_message: str | None = None,
     ) -> None:
+        # BYOK calls do not consume the operator's quota, but they are still
+        # metered. The credential is attached to the request by generate_*.
+        byok_credential = getattr(request, "_byok_credential", None)
         try:
             total_tokens = (
                 response.usage.total_tokens
@@ -2693,6 +2813,7 @@ class LlmRouterService:
                     and api_key
                     and total_tokens > 0
                     and is_success
+                    and byok_credential is None
                 ):
                     try:
                         await self.llm_quota_service.record_tokens(
@@ -2798,6 +2919,16 @@ class LlmRouterService:
                 is_success=is_success,
                 error_message=error_message,
                 finish_reason=finish_reason,
+                extra_metadata=(
+                    {
+                        "billed": False,
+                        "upstream": "tenant",
+                        "credential_id": byok_credential.credential_id,
+                        "key_suffix": byok_credential.key_suffix,
+                    }
+                    if byok_credential is not None
+                    else None
+                ),
             )
 
             await asyncio.to_thread(
@@ -2831,8 +2962,15 @@ class LlmRouterService:
                         latency_ms=latency_ms,
                     )
 
-            # Record tokens for TPM limit
-            if self.llm_quota_service and api_key and total_tokens > 0 and is_success:
+            # Record tokens for TPM limit. BYOK traffic never consumes the
+            # operator's capacity, so it is metered but not recorded here.
+            if (
+                self.llm_quota_service
+                and api_key
+                and total_tokens > 0
+                and is_success
+                and byok_credential is None
+            ):
                 try:
                     await self.llm_quota_service.record_tokens(
                         api_key=api_key,
@@ -3039,6 +3177,7 @@ class LlmRouterService:
         request: ChatCompletionRequest,
         api_key: str | None = None,
         timeout_budget_ms: float | None = None,
+        credential: ResolvedProviderCredential | None = None,
     ) -> ChatCompletionResponse:
         """Resolve a completion and stamp its degradation state.
 
@@ -3056,6 +3195,9 @@ class LlmRouterService:
         )
         request, opt_result = await self.prompt_optimizer.optimize_async(request)
         service_name = request.service_name or config.DEFAULT_LLM_SERVICE
+        if credential is None:
+            credential = await self._resolve_byok_credential(request, service_name)
+        request._byok_credential = credential
         span_attrs = {
             GEN_AI_SYSTEM: service_name,
             GEN_AI_REQUEST_MODEL: request.model,
@@ -3070,7 +3212,7 @@ class LlmRouterService:
         with trace_span(SPAN_GENERATE_COMPLETION, span_attrs) as span:
             with cache_degradation_scope():
                 response = await self._generate_completion_impl(
-                    request, api_key, timeout_budget_ms
+                    request, api_key, timeout_budget_ms, credential=credential
                 )
                 if pii_result.applied:
                     response._pii_scrubbing_result = pii_result
@@ -3105,6 +3247,7 @@ class LlmRouterService:
         request: ChatCompletionRequest,
         api_key: str | None = None,
         timeout_budget_ms: float | None = None,
+        credential: ResolvedProviderCredential | None = None,
     ) -> ChatCompletionResponse:
         start_time = time.perf_counter()
         breakdown: dict[str, Any] = {}
@@ -3187,6 +3330,8 @@ class LlmRouterService:
                     api_key=api_key,
                     exact_hash=exact_hash,
                     timeout_budget_ms=timeout_budget_ms,
+                    provider_api_key=credential.secret if credential else None,
+                    credential=credential,
                 )
             except Exception as e:
                 provider_error = str(e)
@@ -3519,6 +3664,7 @@ class LlmRouterService:
         api_key: str | None = None,
         timeout_budget_ms: float | None = None,
         skip_cache_lookup: bool = False,
+        credential: ResolvedProviderCredential | None = None,
     ) -> AsyncIterator[ChatCompletionChunk]:
         """Stream a completion, tagging the first chunk with its degradation state.
 
@@ -3540,6 +3686,9 @@ class LlmRouterService:
         )
         request, opt_result = await self.prompt_optimizer.optimize_async(request)
         service_name = request.service_name or config.DEFAULT_LLM_SERVICE
+        if credential is None:
+            credential = await self._resolve_byok_credential(request, service_name)
+        request._byok_credential = credential
         span_attrs = {
             GEN_AI_SYSTEM: service_name,
             GEN_AI_REQUEST_MODEL: request.model,
@@ -3552,7 +3701,11 @@ class LlmRouterService:
             with cache_degradation_scope():
                 first = True
                 async for chunk in self._generate_stream_impl(
-                    request, api_key, timeout_budget_ms, skip_cache_lookup
+                    request,
+                    api_key,
+                    timeout_budget_ms,
+                    skip_cache_lookup,
+                    credential=credential,
                 ):
                     if first:
                         first = False
@@ -3576,6 +3729,7 @@ class LlmRouterService:
         api_key: str | None = None,
         timeout_budget_ms: float | None = None,
         skip_cache_lookup: bool = False,
+        credential: ResolvedProviderCredential | None = None,
     ) -> AsyncIterator[ChatCompletionChunk]:
         start_time = time.perf_counter()
         breakdown: dict[str, Any] = {}
@@ -3684,6 +3838,8 @@ class LlmRouterService:
                     api_key=api_key,
                     exact_hash=exact_hash,
                     timeout_budget_ms=timeout_budget_ms,
+                    provider_api_key=credential.secret if credential else None,
+                    credential=credential,
                 )
                 async for chunk, chunk_svc, chunk_model in stream:
                     actual_service = chunk_svc

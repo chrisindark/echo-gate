@@ -37,6 +37,9 @@ from app.modules.chat.chat_controller import (
 from app.modules.chat.chat_controller import (
     cache_admin_router as chat_cache_admin_router,
 )
+from app.modules.provider_credentials.provider_credentials_controller import (
+    user_api_v1_router as user_provider_credentials_router,
+)
 
 try:
     conversation_router = importlib.import_module(
@@ -224,6 +227,7 @@ _include("analytics", analytics_router)
 _include("shadow", shadow_cache_router)
 _include("api_keys", api_keys_router)
 _include("api_keys", user_api_v1_router)
+_include("provider_credentials", user_provider_credentials_router)
 _include("quota", llm_quota_router)
 _include("tenant_policies", tenant_policy_router)
 _include("cache_admin", cache_admin_router)

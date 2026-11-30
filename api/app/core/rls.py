@@ -73,6 +73,20 @@ def rls_context(
         _current_rls_context.reset(token)
 
 
+def set_request_rls_context(tenant_id: str, user_id: str | None = None) -> None:
+    """Replace the active RLS context for the remainder of this request.
+
+    ``UserAuthGuard`` resolves a Supabase JWT after ``TenantContextMiddleware``
+    has already entered an anonymous tenant context. RLS-protected tables touched
+    by user self-service routes must see the *verified* tenant, not ``anonymous``.
+    Contextvars are scoped to the request task, so this cannot leak to another
+    request; the middleware's own context manager still resets on exit.
+    """
+    _current_rls_context.set(
+        RlsContext(tenant_id=tenant_id or ANONYMOUS_TENANT, user_id=user_id or None)
+    )
+
+
 @contextlib.contextmanager
 def system_rls_context() -> Generator[RlsContext]:
     """Cross-tenant system context for trusted background jobs."""

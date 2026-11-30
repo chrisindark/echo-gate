@@ -8,6 +8,7 @@ it shows up here.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass, field
 
 from app.modules.llm.llm_provider_service import LlmProviderService
@@ -54,9 +55,22 @@ class ModelCatalogService:
         provider_service: LlmProviderService,
         registry: DynamicModelRegistry | None = None,
         allowed_providers: frozenset[str] | None = None,
+        tenant_id: str | None = None,
+        byok_service=None,
     ) -> None:
         self.registry = registry or model_registry
-        self.availability = provider_service.service_availability()
+        # Test doubles and lightweight deployments may implement the original
+        # no-argument signature; only pass tenant state when it is supported.
+        accepts_tenant = (
+            "tenant_id"
+            in inspect.signature(provider_service.service_availability).parameters
+        )
+        if tenant_id and byok_service is not None and accepts_tenant:
+            self.availability = provider_service.service_availability(
+                tenant_id=tenant_id, byok_service=byok_service
+            )
+        else:
+            self.availability = provider_service.service_availability()
         self.allowed_providers = (
             frozenset(p.strip().lower() for p in allowed_providers)
             if allowed_providers is not None

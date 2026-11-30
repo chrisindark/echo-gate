@@ -187,6 +187,17 @@ export default function ChatPage() {
     useState(true);
   const [loadingConversations, setLoadingConversations] = useState(false);
 
+  // A phone starts with the history drawer closed so the conversation gets the
+  // full viewport. Resizing between compact and wide viewports restores the
+  // appropriate default without fighting the user's in-viewport choice.
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsConversationSidebarOpen(!query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
+
   // Settings state (driven dynamically by GET /api/v1/models)
   const [selectedProvider, setSelectedProvider] = useState<string>('');
   const [selectedModel, setSelectedModel] = useState<string>('');
@@ -982,7 +993,7 @@ export default function ChatPage() {
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="h-full min-h-[50vh] flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-4"
+              className="h-full min-h-[50vh] flex flex-col items-center justify-center text-center max-w-full md:max-w-md mx-auto space-y-4"
             >
               <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-2 shadow-inner">
                 <Sparkles className="w-8 h-8" />

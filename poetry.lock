@@ -4470,4 +4470,4 @@ worker = ["billiard", "celery", "fastembed"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4"
-content-hash = "8c6b307d5a6cc48f67efd49413959e7125d212003348918451ef87614029f844"
+content-hash = "932c6d6a53dae4c84657f2a64c551f45c879a8334bde52106fcbc42aa1ff6397"

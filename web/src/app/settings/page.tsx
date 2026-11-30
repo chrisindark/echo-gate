@@ -1,6 +1,7 @@
 'use client';
 
 import { ApiKeysManager } from '@/components/api-keys-manager';
+import { ProviderCredentialsManager } from '@/components/provider-credentials-manager';
 import { useApiKey } from '@/context/api-key-context';
 import { useAuth } from '@/context/auth-context';
 import { API_ROOT } from '@/lib/api';
@@ -205,6 +206,7 @@ export default function SettingsPage() {
               )}
             </Card>
             <ApiKeysManager />
+            <ProviderCredentialsManager />
           </>
         ) : isConfigured ? (
           <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-br from-card via-card to-primary/[0.04] p-6 sm:p-7 shadow-xs space-y-6">

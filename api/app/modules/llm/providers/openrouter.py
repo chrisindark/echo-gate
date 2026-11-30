@@ -24,6 +24,7 @@ from app.modules.llm.providers.common import (
 from app.modules.llm.providers.common import (
     prepare_openai_compatible_payload as _prepare_openai_compatible_payload,
 )
+from app.modules.llm.providers.common import redact_secret
 from app.modules.llm.providers.openai_compatible import OpenAICompatibleProvider
 
 logger = logging.getLogger(__name__)
@@ -32,16 +33,17 @@ logger = logging.getLogger(__name__)
 class OpenRouterProvider(OpenAICompatibleProvider):
     @log_latency()
     async def generate_openrouter_completion(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> ChatCompletionResponse:
-        if not self.openrouter_api_key:
+        key = provider_api_key or self.openrouter_api_key
+        if not key:
             logger.error("OpenRouter API key is not configured.")
             raise HTTPException(
                 status_code=503, detail="OpenRouter API key is not configured"
             )
 
         headers: dict[str, str] = {
-            "Authorization": f"Bearer {self.openrouter_api_key}",
+            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
             "HTTP-Referer": "https://github.com/chrisindark/echo-gate",  # Optional but recommended by openrouter
             "X-Title": "Echo Gate",  # Optional
@@ -64,9 +66,10 @@ class OpenRouterProvider(OpenAICompatibleProvider):
                 data = response.json()
                 return ChatCompletionResponse(**data)
         except httpx.HTTPStatusError as e:
-            detail = _extract_http_error_detail(e.response, "OpenRouter LLM error")
+            detail = _extract_http_error_detail(e.response, "OpenRouter LLM error", key)
             logger.error(
-                f"OpenRouter API returned HTTP error: {e.response.status_code} - {e.response.text}"
+                f"OpenRouter API returned HTTP error: {e.response.status_code} - "
+                f"{redact_secret(e.response.text, key)}"
             )
             raise HTTPException(status_code=e.response.status_code, detail=detail)
         except Exception as e:
@@ -74,15 +77,16 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")
 
     async def generate_openrouter_stream(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> AsyncIterator[ChatCompletionChunk]:
-        if not self.openrouter_api_key:
+        key = provider_api_key or self.openrouter_api_key
+        if not key:
             logger.error("OpenRouter API key is not configured.")
             raise HTTPException(
                 status_code=503, detail="OpenRouter API key is not configured"
             )
         headers: dict[str, str] = {
-            "Authorization": f"Bearer {self.openrouter_api_key}",
+            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
             "HTTP-Referer": "https://github.com/chrisindark/echo-gate",
             "X-Title": "Echo Gate",

@@ -91,22 +91,35 @@ def to_anthropic_content_blocks(
     return blocks
 
 
-def extract_http_error_detail(response: httpx.Response, fallback_msg: str) -> str:
+def redact_secret(text: str, secret: str | None) -> str:
+    """Remove an upstream credential echoed back in an error or log line."""
+    if secret and secret in text:
+        return text.replace(secret, "[REDACTED]")
+    return text
+
+
+def extract_http_error_detail(
+    response: httpx.Response, fallback_msg: str, secret: str | None = None
+) -> str:
+    detail: str
     try:
         data = response.json()
         if isinstance(data, dict):
             err = data.get("error")
             if isinstance(err, dict) and "message" in err:
-                return f"{fallback_msg}: {err['message']}"
+                detail = f"{fallback_msg}: {err['message']}"
+                return redact_secret(detail, secret)
             elif isinstance(err, str):
-                return f"{fallback_msg}: {err}"
+                detail = f"{fallback_msg}: {err}"
+                return redact_secret(detail, secret)
             elif "message" in data:
-                return f"{fallback_msg}: {data['message']}"
+                detail = f"{fallback_msg}: {data['message']}"
+                return redact_secret(detail, secret)
     except Exception:
         pass
     text = response.text
     if text:
-        return f"{fallback_msg}: {text}"
+        return redact_secret(f"{fallback_msg}: {text}", secret)
     return fallback_msg
 
 

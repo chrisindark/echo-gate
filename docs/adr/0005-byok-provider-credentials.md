@@ -1,9 +1,10 @@
 # ADR 0005: Per-Tenant BYOK Provider Credentials
 
 ## Status
-Proposed (2026-11-25) — design agreed and tracked; **not implemented**. Owner: unassigned.
+Accepted (2026-11-30) — **all seven delivery slices implemented**. Owner: unassigned.
 Tracking: [`docs/ROADMAP.md` Phase 8](../ROADMAP.md#phase-8--data-plane--commercial-surface).
-Security review required before the first slice ships.
+Operator guide: [`docs/BYOK.md`](../BYOK.md). Security review is still required
+before enabling the feature in production; the residual risks below remain.
 
 ## Context
 
@@ -147,18 +148,18 @@ as an identity.
 
 ## Delivery slices (tracking)
 
-1. [ ] `provider_credentials` table + RLS policy + declare `cryptography` as an
+1. [x] `provider_credentials` table + RLS policy + declare `cryptography` as an
    explicit dependency (currently transitive only).
-2. [ ] `ProviderCredentialService`: `create` / `list_metadata` / `revoke` /
+2. [x] `ProviderCredentialService`: `create` / `list_metadata` / `revoke` /
    `resolve_for_call`, mirroring `api_keys_service` shapes for contract stability.
-3. [ ] Per-call credential parameter through every adapter; credential-scoped
+3. [x] Per-call credential parameter through every adapter; credential-scoped
    breakers; tenant-aware `service_availability()`.
-4. [ ] Fail-closed resolution with an explicit error; a test asserting no env
+4. [x] Fail-closed resolution with an explicit error; a test asserting no env
    fallback occurs when a BYOK credential is present but unusable.
-5. [ ] Audit events + redaction deny-list + log/error leak regression test.
-6. [ ] UI in `web/src/app/settings/page.tsx` beside the existing key manager;
+5. [x] Audit events + redaction deny-list + log/error leak regression test.
+6. [x] UI in `web/src/app/settings/page.tsx` beside the existing key manager;
    metadata only, secret shown once on creation, never in browser storage.
-7. [ ] Docs: BYOK page (precedence rules, cache-hit behavior, provider ToS note,
+7. [x] Docs: BYOK page (precedence rules, cache-hit behavior, provider ToS note,
    revocation semantics, host-compromise limitation).
 
 Every route/schema slice updates `tests/contract/test_openapi_snapshot.py`.

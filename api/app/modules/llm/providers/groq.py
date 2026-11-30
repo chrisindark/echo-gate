@@ -24,6 +24,7 @@ from app.modules.llm.providers.common import (
 from app.modules.llm.providers.common import (
     prepare_openai_compatible_payload as _prepare_openai_compatible_payload,
 )
+from app.modules.llm.providers.common import redact_secret
 from app.modules.llm.providers.openai_compatible import OpenAICompatibleProvider
 
 logger = logging.getLogger(__name__)
@@ -32,16 +33,17 @@ logger = logging.getLogger(__name__)
 class GroqProvider(OpenAICompatibleProvider):
     @log_latency()
     async def generate_groq_completion(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> ChatCompletionResponse:
-        if not self.groq_api_key:
+        key = provider_api_key or self.groq_api_key
+        if not key:
             logger.error("Groq API key is not configured.")
             raise HTTPException(
                 status_code=503, detail="Groq API key is not configured"
             )
 
         headers: dict[str, str] = {
-            "Authorization": f"Bearer {self.groq_api_key}",
+            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
         }
 
@@ -60,9 +62,10 @@ class GroqProvider(OpenAICompatibleProvider):
                 data = response.json()
                 return ChatCompletionResponse(**data)
         except httpx.HTTPStatusError as e:
-            detail = _extract_http_error_detail(e.response, "Groq LLM error")
+            detail = _extract_http_error_detail(e.response, "Groq LLM error", key)
             logger.error(
-                f"Groq API returned HTTP error: {e.response.status_code} - {e.response.text}"
+                f"Groq API returned HTTP error: {e.response.status_code} - "
+                f"{redact_secret(e.response.text, key)}"
             )
             raise HTTPException(status_code=e.response.status_code, detail=detail)
         except Exception as e:
@@ -70,15 +73,16 @@ class GroqProvider(OpenAICompatibleProvider):
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")
 
     async def generate_groq_stream(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> AsyncIterator[ChatCompletionChunk]:
-        if not self.groq_api_key:
+        key = provider_api_key or self.groq_api_key
+        if not key:
             logger.error("Groq API key is not configured.")
             raise HTTPException(
                 status_code=503, detail="Groq API key is not configured"
             )
         headers: dict[str, str] = {
-            "Authorization": f"Bearer {self.groq_api_key}",
+            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
         }
         payload_data = _prepare_openai_compatible_payload(request, stream=True)

@@ -13,9 +13,11 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import HTTPException
+from google import genai
 from google.genai import errors, types
 
 from app.core.logger import log_latency
@@ -34,6 +36,7 @@ from app.modules.chat.chat_schema import (
     ToolCallChunk,
     Usage,
 )
+from app.modules.llm.providers.common import redact_secret
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +109,39 @@ def _gemini_parts_from_content(parts: list[dict[str, Any]]) -> list[types.Part]:
 
 
 class GeminiProvider:
+    def _resolve_client(self, provider_api_key: str | None) -> tuple[object, bool]:
+        """Return ``(client, owned)``; an owned client must be closed per call.
+
+        A per-call BYOK key never mutates ``self.gemini_client``: the facade is
+        a singleton shared by every tenant.
+        """
+        if provider_api_key:
+            return genai.Client(api_key=provider_api_key), True
+        if not self.gemini_client:
+            logger.error("Gemini API key is not configured.")
+            raise HTTPException(
+                status_code=503, detail="Gemini API key is not configured"
+            )
+        return self.gemini_client, False
+
+    @asynccontextmanager
+    async def _client_session(self, client, owned: bool):
+        try:
+            yield client
+        finally:
+            if owned:
+                await client.aio.aclose()
+
+    async def _iter_gemini_stream(
+        self, client, owned: bool, model: str, contents, config
+    ) -> AsyncIterator[object]:
+        async with self._client_session(client, owned) as active:
+            stream = await active.aio.models.generate_content_stream(
+                model=model, contents=contents, config=config
+            )
+            async for response in stream:
+                yield response
+
     def _prepare_gemini_payload(
         self, request: ChatCompletionRequest
     ) -> tuple[Any, types.GenerateContentConfig]:
@@ -264,21 +300,19 @@ class GeminiProvider:
 
     @log_latency()
     async def generate_gemini_completion(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> ChatCompletionResponse:
-        if not self.gemini_client:
-            logger.error("Gemini API key is not configured.")
-            raise HTTPException(
-                status_code=503, detail="Gemini API key is not configured"
-            )
+        client, owned = self._resolve_client(provider_api_key)
+        secret = provider_api_key or getattr(self, "gemini_api_key", None)
 
         logger.info(f"Forwarding request to Gemini ({request.model})...")
         contents, config = self._prepare_gemini_payload(request)
 
         try:
-            response = await self.gemini_client.aio.models.generate_content(
-                model=request.model, contents=contents, config=config
-            )
+            async with self._client_session(client, owned) as active_client:
+                response = await active_client.aio.models.generate_content(
+                    model=request.model, contents=contents, config=config
+                )
 
             prompt_tokens = (
                 response.usage_metadata.prompt_token_count
@@ -390,20 +424,18 @@ class GeminiProvider:
         except errors.APIError as e:
             logger.error(f"Gemini API returned error: {e.code} - {e.message}")
             raise HTTPException(
-                status_code=e.code, detail=f"Gemini API error: {e.message}"
+                status_code=e.code,
+                detail=f"Gemini API error: {redact_secret(e.message, secret)}",
             )
         except Exception as e:
             logger.error(f"Failed to call Gemini API: {e}")
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")
 
     async def generate_gemini_stream(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> AsyncIterator[ChatCompletionChunk]:
-        if not self.gemini_client:
-            logger.error("Gemini API key is not configured.")
-            raise HTTPException(
-                status_code=503, detail="Gemini API key is not configured"
-            )
+        client, owned = self._resolve_client(provider_api_key)
+        secret = provider_api_key or getattr(self, "gemini_api_key", None)
 
         logger.info(f"Forwarding stream request to Gemini ({request.model})...")
         contents, config = self._prepare_gemini_payload(request)
@@ -431,12 +463,9 @@ class GeminiProvider:
         tool_call_index = 0
 
         try:
-            response_stream = (
-                await self.gemini_client.aio.models.generate_content_stream(
-                    model=request.model, contents=contents, config=config
-                )
-            )
-            async for response in response_stream:
+            async for response in self._iter_gemini_stream(
+                client, owned, request.model, contents, config
+            ):
                 thought_content = None
                 text_content = None
                 if (
@@ -601,7 +630,8 @@ class GeminiProvider:
         except errors.APIError as e:
             logger.error(f"Gemini API returned error: {e.code} - {e.message}")
             raise HTTPException(
-                status_code=e.code, detail=f"Gemini API error: {e.message}"
+                status_code=e.code,
+                detail=f"Gemini API error: {redact_secret(e.message, secret)}",
             )
         except Exception as e:
             logger.error(f"Failed to call Gemini API: {e}")

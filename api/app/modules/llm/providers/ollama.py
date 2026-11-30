@@ -32,10 +32,12 @@ logger = logging.getLogger(__name__)
 class OllamaProvider(OpenAICompatibleProvider):
     @log_latency()
     async def generate_ollama_completion(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> ChatCompletionResponse:
         url = f"{self.ollama_base_url}/v1/chat/completions"
         headers: dict[str, str] = {"Content-Type": "application/json"}
+        if provider_api_key:
+            headers["Authorization"] = f"Bearer {provider_api_key}"
 
         payload_data = _prepare_openai_compatible_payload(request, stream=False)
 
@@ -62,10 +64,12 @@ class OllamaProvider(OpenAICompatibleProvider):
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")
 
     async def generate_ollama_stream(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> AsyncIterator[ChatCompletionChunk]:
         url = f"{self.ollama_base_url}/v1/chat/completions"
         headers: dict[str, str] = {"Content-Type": "application/json"}
+        if provider_api_key:
+            headers["Authorization"] = f"Bearer {provider_api_key}"
         payload_data = _prepare_openai_compatible_payload(request, stream=True)
         async for chunk in self._stream_openai_compatible(
             url, headers, payload_data, f"local Ollama ({request.model})"
