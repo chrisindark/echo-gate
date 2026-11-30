@@ -22,6 +22,10 @@ from app.modules.llm_quota.llm_quota_service import LlmQuotaService
 from app.modules.llm_usage.llm_usage_service import LlmUsageService
 from app.modules.pii_scrubber.pii_scrubber_service import PiiScrubberService
 from app.modules.prompt_optimization.prompt_optimizer import PromptOptimizer
+from app.modules.provider_credentials.crypto import validate_kek
+from app.modules.provider_credentials.provider_credentials_service import (
+    get_provider_credential_service,
+)
 from app.modules.qdrant.llm_cache_collection_service import LlmCacheCollectionService
 from app.modules.qdrant.qdrant_client_service import QdrantClientService
 from app.modules.redis.redis_service import RedisService
@@ -63,6 +67,9 @@ class DependencyContainer:
 
     @classmethod
     async def initialize(cls) -> None:
+        # Fail closed: an enabled BYOK feature with no KEK would store secrets
+        # that can never be decrypted (or, worse, silently use a weak key).
+        validate_kek()
         redis_cache = config.redis_cache_enabled
         qdrant_cache = config.qdrant_cache_enabled
         inference_cache = config.inference_cache_enabled
@@ -272,6 +279,7 @@ class DependencyContainer:
                 pii_scrubber=cls.get_pii_scrubber(),
                 guardrails_service=cls.get_guardrails_service(),
                 tenant_policy_service=cls.get_tenant_policy_service(),
+                provider_credential_service=get_provider_credential_service(),
             )
         return cls._llm_router_service
 
@@ -477,4 +485,9 @@ def get_tenant_policy_service() -> TenantPolicyService:
 
 
 # Re-exported for FastAPI Depends wiring in controllers.
-__all__ = ["get_api_key_service", "get_prompt_optimizer", "get_tenant_policy_service"]
+__all__ = [
+    "get_api_key_service",
+    "get_provider_credential_service",
+    "get_prompt_optimizer",
+    "get_tenant_policy_service",
+]

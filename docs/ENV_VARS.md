@@ -20,7 +20,7 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 `ECHO_GATE_RESULTS_CSV`); everything else an operator can set is in the template.
 
 <!-- BEGIN GENERATED: env vars (scripts/gen_env_docs.py) -->
-<!-- 202 variables. Regenerate with: python scripts/gen_env_docs.py -->
+<!-- 208 variables. Regenerate with: python scripts/gen_env_docs.py -->
 
 | Variable | Type | Default | Read in |
 | --- | --- | --- | --- |
@@ -30,6 +30,9 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 | `BM25_LOCAL_FILES_ONLY` | bool | `false` | `modules/embedding/embedding_service.py` |
 | `BM25_MODEL_PATH` | str | `""` | `modules/embedding/embedding_service.py` |
 | `BULKHEAD_ACQUIRE_TIMEOUT_SECONDS` | float | `0.0` | `core/config.py` |
+| `BYOK_ENABLED` | bool | `false` | `core/config.py` |
+| `BYOK_LAST_USED_THROTTLE_SECONDS` | int | `300` | `core/config.py` |
+| `BYOK_MASTER_KEY` | str | `""` | `core/config.py` |
 | `CACHE_AUDIT_ENABLED` | bool | `true` | `core/config.py` |
 | `CACHE_AUDIT_EVICT_ON_FAILURE` | bool | `true` | `core/config.py` |
 | `CACHE_AUDIT_SAMPLE_RATE` | float | `0.02` | `core/config.py` |
@@ -87,6 +90,9 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 | `EVALUATION_BATCH_SIZE` | int | `50` | `core/config.py` |
 | `EVENTS_ENABLED` | bool | `true` | `core/config.py` |
 | `EVENTS_WEBHOOK_AUDIT_FAILED` | str | `""` | `core/config.py` |
+| `EVENTS_WEBHOOK_BYOK_CREDENTIAL_CREATED` | str | `""` | `core/config.py` |
+| `EVENTS_WEBHOOK_BYOK_CREDENTIAL_REVOKED` | str | `""` | `core/config.py` |
+| `EVENTS_WEBHOOK_BYOK_CREDENTIAL_USED` | str | `""` | `core/config.py` |
 | `EVENTS_WEBHOOK_CACHE_MISS` | str | `""` | `core/config.py` |
 | `EVENTS_WEBHOOK_PROVIDER_FAILURE` | str | `""` | `core/config.py` |
 | `EVENTS_WEBHOOK_QUOTA_EXCEEDED` | str | `""` | `core/config.py` |

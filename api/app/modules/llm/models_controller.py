@@ -15,7 +15,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 
-from app.core.dependencies import get_llm_provider_service
+from app.core.dependencies import (
+    get_llm_provider_service,
+    get_provider_credential_service,
+)
 from app.core.guards import (
     AdminApiKeyGuard,
     api_key_auth_optional_guard,
@@ -48,6 +51,7 @@ async def _list_models(
     x_admin_key: str | None,
     anthropic_version: str | None,
     provider_service: LlmProviderService,
+    byok_service,
 ) -> ModelListResponse | AnthropicModelListResponse:
     if include_unavailable:
         await _admin_guard(request, x_admin_key=x_admin_key)
@@ -55,7 +59,12 @@ async def _list_models(
     allowed_providers = (
         None if include_unavailable else get_anonymous_allowed_providers(request)
     )
-    catalog = ModelCatalogService(provider_service, allowed_providers=allowed_providers)
+    catalog = ModelCatalogService(
+        provider_service,
+        allowed_providers=allowed_providers,
+        tenant_id=getattr(request.state, "tenant_id", None),
+        byok_service=byok_service,
+    )
     if anthropic_version:
         return catalog.anthropic_response(include_unavailable=include_unavailable)
     return catalog.openai_response(include_unavailable=include_unavailable)
@@ -94,6 +103,7 @@ async def list_models(
         ),
     ),
     provider_service: LlmProviderService = Depends(get_llm_provider_service),
+    byok_service=Depends(get_provider_credential_service),
 ) -> ModelListResponse | AnthropicModelListResponse:
     return await _list_models(
         request,
@@ -101,4 +111,5 @@ async def list_models(
         x_admin_key,
         anthropic_version,
         provider_service,
+        byok_service,
     )

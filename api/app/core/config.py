@@ -309,6 +309,14 @@ class Config:
         ).lower()
         self._redis_enabled_override = _optional_bool_env("REDIS_ENABLED")
 
+        # Bring-Your-Own-Key provider credentials (ADR 0005). Off by default;
+        # enabling it without a KEK is a startup error, never a silent downgrade.
+        self.BYOK_ENABLED = _bool_env("BYOK_ENABLED", False)
+        self.BYOK_MASTER_KEY = os.getenv("BYOK_MASTER_KEY", "").strip()
+        self.BYOK_LAST_USED_THROTTLE_SECONDS = _int_env(
+            "BYOK_LAST_USED_THROTTLE_SECONDS", 300
+        )
+
         # Provider & Fallback Defaults
         self.USE_FALLBACK_LLM = os.getenv("USE_FALLBACK_LLM", "true")
         self.DEFAULT_LLM_SERVICE = os.getenv("DEFAULT_LLM_SERVICE", "google-genai")
@@ -834,6 +842,15 @@ class Config:
         ).strip()
         self.EVENTS_WEBHOOK_AUDIT_FAILED = os.getenv(
             "EVENTS_WEBHOOK_AUDIT_FAILED", ""
+        ).strip()
+        self.EVENTS_WEBHOOK_BYOK_CREDENTIAL_CREATED = os.getenv(
+            "EVENTS_WEBHOOK_BYOK_CREDENTIAL_CREATED", ""
+        ).strip()
+        self.EVENTS_WEBHOOK_BYOK_CREDENTIAL_REVOKED = os.getenv(
+            "EVENTS_WEBHOOK_BYOK_CREDENTIAL_REVOKED", ""
+        ).strip()
+        self.EVENTS_WEBHOOK_BYOK_CREDENTIAL_USED = os.getenv(
+            "EVENTS_WEBHOOK_BYOK_CREDENTIAL_USED", ""
         ).strip()
 
         # Evaluation & LLM Judge

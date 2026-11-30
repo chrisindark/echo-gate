@@ -47,7 +47,7 @@ the whole document.
 | 5 — Gateway evolution               | ✅ complete                                                                             | —                                                                                  |
 | 6 — Interop & SDK parity            | ✅ complete (2026-11-18)                                                                | —                                                                                  |
 | 7 — SaaS operations & compliance    | ⏳ planned                                                                              | [Phase 7](#phase-7--saas-operations--compliance)                                   |
-| 8 — Data plane & commercial surface | ⏳ planned; BYOK designed, not started                                                  | [Phase 8](#phase-8--data-plane--commercial-surface)                                |
+| 8 — Data plane & commercial surface | ⏳ planned; BYOK implemented (security review pending)                                  | [Phase 8](#phase-8--data-plane--commercial-surface)                                |
 | 9 — Cache backend portability       | ⏸ tracked, not scheduled                                                                | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense-first)                |
 
 **Rules:**
@@ -401,7 +401,7 @@ reuses the existing auth, quota, metering, RLS, and observability layers.
       outage returns a structured `503`, not a fail-open fallback. Acceptance:
       OpenAI SDK embeddings and a standard rerank client both work; quota is
       consumed; snapshot contract updated; docs state the failure semantics.
-- [ ] **2. Per-tenant BYOK provider credentials** — let a tenant store its own
+- [x] **2. Per-tenant BYOK provider credentials** — let a tenant store its own
       provider keys (envelope-encrypted at rest with a master key/KMS, tenant-scoped
       lookup before the env fallback, rotation via admin, never logged or emitted in
       events/traces). Acceptance: tenant A's key is never used for tenant B; the
@@ -409,9 +409,10 @@ reuses the existing auth, quota, metering, RLS, and observability layers.
       that provider (a present-but-unusable BYOK credential fails closed, never
       silently falls back); rotation is audited; a compromised key can be revoked
       without a redeploy.
-      **Designed 2026-11-25, not started** — see
-      [`docs/adr/0005-byok-provider-credentials.md`](adr/0005-byok-provider-credentials.md)
-      for the threat model, schema, delivery slices, and residual risks. Decisions
+      **Implemented 2026-11-30** (security review still required before production)
+      — see [`docs/adr/0005-byok-provider-credentials.md`](adr/0005-byok-provider-credentials.md)
+      for the threat model, schema, delivery slices, and residual risks, and
+      [`docs/BYOK.md`](BYOK.md) for operator guidance. Decisions
       already locked: separate `provider_credentials` resource (never reuse
       `api_keys`); AES-256-GCM with the KEK outside the DB and `AAD` binding
       tenant/provider/row; per-call credential passing (never mutate the provider

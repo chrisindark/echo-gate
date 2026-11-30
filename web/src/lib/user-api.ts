@@ -28,6 +28,27 @@ export interface ApiKeyRotated {
   expiring_key: ApiKeyItem;
 }
 
+/** Metadata only — the secret is never returned by the gateway. */
+export interface ProviderCredentialResponse {
+  id: number;
+  tenant_id: string;
+  provider: string;
+  label: string;
+  key_suffix: string;
+  fingerprint: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface ProviderCredentialCreate {
+  provider: string;
+  label: string;
+  api_key: string;
+}
+
 interface ApiResponse<T> {
   success: boolean;
   response: T;
@@ -116,4 +137,46 @@ export async function rotateUserApiKey(
     body: JSON.stringify({ grace_hours: graceHours }),
   });
   return handleResponse<ApiKeyRotated>(res);
+}
+
+export async function listProviderCredentials(
+  token: string
+): Promise<ProviderCredentialResponse[]> {
+  const res = await fetch(`${API_ROOT}/api/v1/user/provider-credentials`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return handleResponse<ProviderCredentialResponse[]>(res);
+}
+
+export async function createProviderCredential(
+  token: string,
+  data: ProviderCredentialCreate
+): Promise<ProviderCredentialResponse> {
+  const res = await fetch(`${API_ROOT}/api/v1/user/provider-credentials`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<ProviderCredentialResponse>(res);
+}
+
+export async function revokeProviderCredential(
+  token: string,
+  credentialId: number
+): Promise<void> {
+  const res = await fetch(
+    `${API_ROOT}/api/v1/user/provider-credentials/${credentialId}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+  await handleResponse<null>(res);
 }

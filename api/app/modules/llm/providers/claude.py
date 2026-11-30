@@ -34,14 +34,20 @@ from app.modules.chat.chat_schema import (
 from app.modules.llm.providers.common import (
     extract_http_error_detail as _extract_http_error_detail,
 )
-from app.modules.llm.providers.common import to_anthropic_content_blocks
+from app.modules.llm.providers.common import (
+    redact_secret,
+    to_anthropic_content_blocks,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class ClaudeProvider:
     def _prepare_claude_payload(
-        self, request: ChatCompletionRequest, stream: bool = False
+        self,
+        request: ChatCompletionRequest,
+        stream: bool = False,
+        provider_api_key: str | None = None,
     ) -> tuple[str, dict[str, str], dict[str, Any]]:
         url = self.claude_base_url.rstrip("/")
         if not url.endswith("/messages"):
@@ -51,7 +57,7 @@ class ClaudeProvider:
                 url = f"{url}/v1/messages"
 
         headers: dict[str, str] = {
-            "x-api-key": self.claude_api_key or "",
+            "x-api-key": provider_api_key or self.claude_api_key or "",
             "anthropic-version": "2023-06-01",
             "Content-Type": "application/json",
         }
@@ -253,15 +259,18 @@ class ClaudeProvider:
 
     @log_latency()
     async def generate_claude_completion(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> ChatCompletionResponse:
-        if not self.claude_api_key:
+        key = provider_api_key or self.claude_api_key
+        if not key:
             logger.error("Claude API key is not configured.")
             raise HTTPException(
                 status_code=503, detail="Claude API key is not configured"
             )
 
-        url, headers, payload_data = self._prepare_claude_payload(request, stream=False)
+        url, headers, payload_data = self._prepare_claude_payload(
+            request, stream=False, provider_api_key=key
+        )
 
         try:
             async with httpx.AsyncClient() as client:
@@ -368,9 +377,10 @@ class ClaudeProvider:
                     ),
                 )
         except httpx.HTTPStatusError as e:
-            detail = _extract_http_error_detail(e.response, "Claude LLM error")
+            detail = _extract_http_error_detail(e.response, "Claude LLM error", key)
             logger.error(
-                f"Claude API returned HTTP error: {e.response.status_code} - {e.response.text}"
+                f"Claude API returned HTTP error: {e.response.status_code} - "
+                f"{redact_secret(e.response.text, key)}"
             )
             raise HTTPException(status_code=e.response.status_code, detail=detail)
         except Exception as e:
@@ -378,15 +388,18 @@ class ClaudeProvider:
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")
 
     async def generate_claude_stream(
-        self, request: ChatCompletionRequest
+        self, request: ChatCompletionRequest, provider_api_key: str | None = None
     ) -> AsyncIterator[ChatCompletionChunk]:
-        if not self.claude_api_key:
+        key = provider_api_key or self.claude_api_key
+        if not key:
             logger.error("Claude API key is not configured.")
             raise HTTPException(
                 status_code=503, detail="Claude API key is not configured"
             )
 
-        url, headers, payload_data = self._prepare_claude_payload(request, stream=True)
+        url, headers, payload_data = self._prepare_claude_payload(
+            request, stream=True, provider_api_key=key
+        )
 
         try:
             async with httpx.AsyncClient() as client:
@@ -403,10 +416,11 @@ class ClaudeProvider:
                     if response.status_code >= 400:
                         await response.aread()
                         detail = _extract_http_error_detail(
-                            response, "Claude LLM error"
+                            response, "Claude LLM error", key
                         )
                         logger.error(
-                            f"Claude API returned HTTP error: {response.status_code} - {response.text}"
+                            f"Claude API returned HTTP error: {response.status_code} - "
+                            f"{redact_secret(response.text, key)}"
                         )
                         raise HTTPException(
                             status_code=response.status_code, detail=detail
@@ -651,17 +665,19 @@ class ClaudeProvider:
                                 err_msg = event_data.get("error", {}).get(
                                     "message", "Claude stream error"
                                 )
-                                logger.error(f"Claude stream error: {err_msg}")
+                                safe_msg = redact_secret(err_msg, key)
+                                logger.error(f"Claude stream error: {safe_msg}")
                                 raise HTTPException(
                                     status_code=502,
-                                    detail=f"Claude error: {err_msg}",
+                                    detail=f"Claude error: {safe_msg}",
                                 )
         except HTTPException:
             raise
         except httpx.HTTPStatusError as e:
-            detail = _extract_http_error_detail(e.response, "Claude LLM error")
+            detail = _extract_http_error_detail(e.response, "Claude LLM error", key)
             logger.error(
-                f"Claude API returned HTTP error: {e.response.status_code} - {e.response.text}"
+                f"Claude API returned HTTP error: {e.response.status_code} - "
+                f"{redact_secret(e.response.text, key)}"
             )
             raise HTTPException(status_code=e.response.status_code, detail=detail)
         except Exception as e:

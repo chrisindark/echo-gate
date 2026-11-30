@@ -89,6 +89,22 @@ generated [`ENV_VARS.md`](ENV_VARS.md) or the annotated `api/app/.env.example`.
 Retries apply only to timeouts/connection errors and HTTP 408/429/500/502/503/504
 (`api/app/core/retry.py`). 400/401/403 are fatal and short-circuit the fallback.
 
+### Bring-Your-Own-Key (BYOK)
+
+| Variable                            | Default | Why it matters                                                                    |
+| ----------------------------------- | ------- | --------------------------------------------------------------------------------- |
+| `BYOK_ENABLED`                      | `false` | Enables tenant-owned provider credentials and their self-service routes.          |
+| `BYOK_MASTER_KEY`                   | `""`    | Key-encryption key; **required** when BYOK is enabled (startup fails without it). |
+| `BYOK_LAST_USED_THROTTLE_SECONDS`   | `300`   | Minimum interval between `last_used_at` writes per credential.                    |
+| `EVENTS_WEBHOOK_BYOK_CREDENTIAL_*`  | `""`    | Webhook destinations for `created` / `revoked` / `used` metadata events.           |
+
+Tenant credentials take precedence over the platform keys above: the env key is
+used **only** when the tenant has no credential for that provider. A credential
+that exists but is revoked or cannot be decrypted fails the request closed
+(`403`, `error_code: byok_credential_unavailable`) instead of billing the
+operator. See the [BYOK guide](BYOK.md) for precedence, revocation, cache-hit
+behavior, and the host-compromise limitation.
+
 ### Resilience
 
 | Variable                                   | Default   | Why it matters                                   |

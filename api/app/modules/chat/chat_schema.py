@@ -221,6 +221,10 @@ class ChatCompletionRequest(BaseModel):
     # Tenant policy is resolved once per request. Private so it stays out of
     # the published schema and out of the exact-match cache key.
     _tenant_policy_resolved: bool = PrivateAttr(default=False)
+    # A decrypted BYOK credential, attached by the router for one call only.
+    # Private so it never enters model_dump, the upstream payload, cache keys,
+    # logs or the OpenAPI schema.
+    _byok_credential: Any | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def _validate_extra_body_size(self) -> ChatCompletionRequest:

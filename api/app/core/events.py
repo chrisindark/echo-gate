@@ -40,9 +40,20 @@ EVENT_CACHE_MISS = "cache.miss"
 EVENT_QUOTA_EXCEEDED = "quota.exceeded"
 EVENT_PROVIDER_FAILURE = "provider.failure"
 EVENT_AUDIT_FAILED = "audit.failed"
+EVENT_BYOK_CREDENTIAL_CREATED = "byok.credential.created"
+EVENT_BYOK_CREDENTIAL_REVOKED = "byok.credential.revoked"
+EVENT_BYOK_CREDENTIAL_USED = "byok.credential.used"
 
 _KNOWN_EVENTS = frozenset(
-    {EVENT_CACHE_MISS, EVENT_QUOTA_EXCEEDED, EVENT_PROVIDER_FAILURE, EVENT_AUDIT_FAILED}
+    {
+        EVENT_CACHE_MISS,
+        EVENT_QUOTA_EXCEEDED,
+        EVENT_PROVIDER_FAILURE,
+        EVENT_AUDIT_FAILED,
+        EVENT_BYOK_CREDENTIAL_CREATED,
+        EVENT_BYOK_CREDENTIAL_REVOKED,
+        EVENT_BYOK_CREDENTIAL_USED,
+    }
 )
 
 #: Config attribute holding the webhook URL for each event type.
@@ -51,6 +62,9 @@ _WEBHOOK_CONFIG = {
     EVENT_QUOTA_EXCEEDED: "EVENTS_WEBHOOK_QUOTA_EXCEEDED",
     EVENT_PROVIDER_FAILURE: "EVENTS_WEBHOOK_PROVIDER_FAILURE",
     EVENT_AUDIT_FAILED: "EVENTS_WEBHOOK_AUDIT_FAILED",
+    EVENT_BYOK_CREDENTIAL_CREATED: "EVENTS_WEBHOOK_BYOK_CREDENTIAL_CREATED",
+    EVENT_BYOK_CREDENTIAL_REVOKED: "EVENTS_WEBHOOK_BYOK_CREDENTIAL_REVOKED",
+    EVENT_BYOK_CREDENTIAL_USED: "EVENTS_WEBHOOK_BYOK_CREDENTIAL_USED",
 }
 
 #: Payload keys that must never leave the gateway, matched case-insensitively
@@ -68,6 +82,13 @@ _SENSITIVE_KEYS = frozenset(
         "access_token",
         "refresh_token",
         "bearer",
+        # BYOK additions: deny credential material at any payload depth.
+        "provider_api_key",
+        "provider_credential",
+        "byok_secret",
+        "credential_secret",
+        "plaintext",
+        "secret_value",
     }
 )
 
@@ -399,4 +420,77 @@ def emit_audit_failed(
             "evicted": evicted,
             "reason": reason,
         },
+    )
+
+
+def _emit_byok(
+    event_type: str,
+    *,
+    credential_id: int,
+    tenant_id: str,
+    provider: str,
+    label: str,
+    key_suffix: str,
+    **extra: Any,
+) -> dict[str, Any] | None:
+    """Emit BYOK lifecycle metadata. Never pass secret material here."""
+    return emit_event(
+        event_type,
+        {
+            "credential_id": credential_id,
+            "tenant_id": tenant_id,
+            "provider": provider,
+            "label": label,
+            "key_suffix": key_suffix,
+            **extra,
+        },
+    )
+
+
+def emit_byok_credential_created(
+    *, credential_id: int, tenant_id: str, provider: str, label: str, key_suffix: str
+) -> dict[str, Any] | None:
+    """A tenant stored a new provider credential."""
+    return _emit_byok(
+        EVENT_BYOK_CREDENTIAL_CREATED,
+        credential_id=credential_id,
+        tenant_id=tenant_id,
+        provider=provider,
+        label=label,
+        key_suffix=key_suffix,
+    )
+
+
+def emit_byok_credential_revoked(
+    *, credential_id: int, tenant_id: str, provider: str, label: str, key_suffix: str
+) -> dict[str, Any] | None:
+    """A tenant revoked a provider credential."""
+    return _emit_byok(
+        EVENT_BYOK_CREDENTIAL_REVOKED,
+        credential_id=credential_id,
+        tenant_id=tenant_id,
+        provider=provider,
+        label=label,
+        key_suffix=key_suffix,
+    )
+
+
+def emit_byok_credential_used(
+    *,
+    credential_id: int,
+    tenant_id: str,
+    provider: str,
+    label: str,
+    key_suffix: str,
+    model: str | None = None,
+) -> dict[str, Any] | None:
+    """A provider call used a tenant credential (throttled by the router)."""
+    return _emit_byok(
+        EVENT_BYOK_CREDENTIAL_USED,
+        credential_id=credential_id,
+        tenant_id=tenant_id,
+        provider=provider,
+        label=label,
+        key_suffix=key_suffix,
+        model=model,
     )
