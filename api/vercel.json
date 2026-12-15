@@ -4,5 +4,14 @@
     "app/main.py": {
       "maxDuration": 60
     }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "main": true,
+      "master": true,
+      "staging": true,
+      "*": false,
+      "**": false
+    }
   }
 }
