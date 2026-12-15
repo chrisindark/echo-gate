@@ -2,7 +2,10 @@
 
 ## Status
 Accepted (2026-11-30) — **all seven delivery slices implemented**. Owner: unassigned.
-Tracking: [`docs/ROADMAP.md` Phase 8](../ROADMAP.md#phase-8--data-plane--commercial-surface).
+Tracking: [`docs/ROADMAP.md` Phase 8](../ROADMAP.md#phase-8--data-plane--commercial-surface)
+— the seven slices below are done; the residual follow-ups (security review
+before production, KEK rotation/rewrap tooling) are tracked as open sub-items
+under Phase 8.2 in the roadmap, not here.
 Operator guide: [`docs/BYOK.md`](../BYOK.md). Security review is still required
 before enabling the feature in production; the residual risks below remain.
 

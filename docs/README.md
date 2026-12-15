@@ -14,9 +14,9 @@ This directory is the detailed reference for the Echo Gate LLM gateway. The root
 | [DATA_MODEL.md](DATA_MODEL.md)                                       | Postgres tables, Row-Level Security policies, and the Qdrant cache collection schema.                                                                               |
 | [DEVELOPMENT.md](DEVELOPMENT.md)                                     | Local setup, test/build/lint commands, migrations, scripts, and contribution conventions.                                                                           |
 | [limitations.md](limitations.md)                                     | Intentional architectural boundaries, deferred capabilities, and known gaps — the anti-hallucination guardrail for agents.                                          |
-| [ROADMAP.md](ROADMAP.md)                                             | Single plan of record: the active queue, the open phases (5, 7, 8, 9), and model selection.                                                                         |
+| [ROADMAP.md](ROADMAP.md)                                             | Single tracking queue (the only open-work list): active queue, open phases (7, 8, 9 + Phase 4 cloud remainder), cross-cutting items, and model selection.              |
 | [ENV_VARS.md](ENV_VARS.md)                                           | Generated index of every environment variable the gateway reads, with type, default, and source module.                                                             |
-| [archive/ROADMAP_HISTORY.md](archive/ROADMAP_HISTORY.md)             | Landed feature record and completed phases (0-4), kept for design rationale and defect history.                                                                     |
+| [archive/ROADMAP_HISTORY.md](archive/ROADMAP_HISTORY.md)             | Landed feature record and completed phases (0-6), kept for design rationale and defect history. Not a tracking queue — open work lives in ROADMAP.md.                  |
 
 ## What Echo Gate is
 

@@ -2,6 +2,8 @@
 
 ## Status
 Proposed (2026-11-20) — tracked for development; not yet implemented.
+Tracking: [`docs/ROADMAP.md` Phase 9](../ROADMAP.md#phase-9--cache-backend-portability-pgvector-dense-first)
+(this ADR records the decision; the roadmap holds the checkboxes).
 
 ## Context
 

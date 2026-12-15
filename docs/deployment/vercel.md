@@ -10,6 +10,16 @@ This guide covers deploying the Echo Gate Next.js frontend (`web/`) to **Vercel*
 2. Set **Root Directory** to `web`.
 3. Leave **Framework Preset** as `Next.js` (also declared in `web/vercel.json`).
 4. Note: `web/package.json` guards the monorepo `husky` `prepare` hook so `npm install` on Vercel skips git hook setup cleanly when `.git` is outside `web/`.
+5. **Branch deployments are restricted by `git.deploymentEnabled` in
+   `vercel.json`** (both `web/` and `api/` projects): only `staging`, `main`,
+   and `master` trigger deployments — feature/fix/chore/dependabot branches
+   and their PRs get no Preview deployment. The `"**": false` catch-all is
+   required because minimatch `*` alone does not match branch names containing
+   `/` (e.g. `feat/foo`); Vercel deploys when any matching rule is `true`, so
+   the three allowlisted branches deploy despite also matching `**`.
+   This controls *triggering* only — which branch is the Production
+   deployment is still the project's Production Branch setting in the
+   Vercel dashboard.
 
 ---
 
@@ -87,7 +97,9 @@ Once your Echo Gate backend is deployed (see [`llm-only-free-tier.md`](./llm-onl
 Echo Gate's FastAPI gateway can also run on Vercel as a Python serverless function, which is convenient for end-to-end testing before moving to Render/Railway/Docker.
 
 1. Create a **second Vercel project** importing the same repository.
-2. Set **Root Directory** to `api`.
+2. Set **Root Directory** to `api`. The same branch restriction as §1 step 5
+   applies via `git.deploymentEnabled` in `api/vercel.json` (only `staging`,
+   `main`, and `master` deploy).
 3. Vercel detects `api/vercel.json` and `api/requirements.txt` automatically.
 4. Configure environment variables (same as Docker, see `.env.example`), at minimum:
    - `PYTHON_ENV=production`
