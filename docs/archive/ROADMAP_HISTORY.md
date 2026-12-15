@@ -1,10 +1,13 @@
 # Echo Gate Delivery History
 
 Archive of the landed feature record and the completed roadmap phases (0, 1, 1.5,
-2, 3, and 4), moved out of [`ROADMAP.md`](../ROADMAP.md) on 2026-11-26 so the plan
-page only carries open work. Kept verbatim for the design rationale and defect
-history behind shipped behavior; headings are unchanged, so old `ROADMAP.md#...`
-anchors for these sections resolve here.
+2, 3, 4, 5, and 6), moved out of [`ROADMAP.md`](../ROADMAP.md) — phases 0–4 on
+2026-11-26, phases 5–6 on 2026-12-15 — so the plan page only carries open work.
+Kept verbatim for the design rationale and defect history behind shipped
+behavior; headings are unchanged, so old `ROADMAP.md#...` anchors for these
+sections resolve here. Open-work tracking lives only in `ROADMAP.md`; the one
+set of not-yet-done items that used to sit here (Phase 4 cloud control plane)
+moved there as its "Phase 4 remainder" follow-ups.
 
 ## Landed
 
@@ -581,18 +584,9 @@ cloud monorepo reusing core as a library (cleanest IP, worst sync cost).
 
 #### Cloud control plane (private repo / ee package):
 
-- [ ] **Portal** (Next.js, or `web/` behind auth): signup, org creation →
-  provisions tenant (an `api_keys` row + RLS tenant id), key reveal, plan
-  selection.
-- [ ] **Metering worker**: reads `llm_usage` rows (cost fields already exist) →
-  aggregates → Stripe usage records / internal balance decrement against
-  the Redis `budget:` counter.
-- [ ] **Billing webhooks**: `trial → active → past_due → deprovisioned` toggles the
-  tenant's key status (the existing 402 "budget exhausted" path is the
-  enforcement hook).
-- [ ] **Provisioning**: shared cluster — tenant = RLS tenant on a shared DB;
-  dedicated tier = own Postgres schema / Qdrant collection / Redis
-  namespace. Isolation is config, not code.
+Not implemented here: these four items are cloud-tier follow-ups tracked as
+open work in [`docs/ROADMAP.md` § Phase 4 remainder](../ROADMAP.md#phase-4-remainder--cloud-tier-follow-ups-outside-the-oss-repo).
+The tier table below is the strategy record behind them.
 
 **Tier table (bright line):**
 
@@ -642,3 +636,151 @@ raises suspicion and slows adoption.
 ~4 focused PRs) → OSS launch bound to Phase 0 → cloud distribution
 (metering first, then portal, then SSO) → enterprise self-hosted (Helm +
 support playbook) last.
+
+---
+
+### Phase 5 — Gateway Evolution: Protocol Expansion, Optimization & Governance
+
+**Status: ✅ complete (2026-11-26).** All five items below have landed.
+
+Expanding Echo Gate's gateway surface, prompt efficiency, and safety guardrails, drawing on battle-tested design patterns from modern open-source LLM gateways.
+
+- [x] **1. Prompt Token Optimization Pipeline** _(2026-11-06)_
+  - **Motivation**: Shaving input tokens before upstream LLM dispatch directly lowers inference costs, reduces TTFT (time-to-first-token), and prevents cache corpus bloat.
+  - [x] **Lossless & Rule-Based Compaction** _(2026-11-06)_:
+    - Whitespace & boilerplate compaction: collapse repetitive spaces, tabs, and duplicate newline runs across prompt turns (preserving markdown code blocks and inline code).
+    - Tool-result tabularization (`json-table`): rewrite large uniform JSON arrays returned from tool calls into compact markdown/pipe-delimited tables, dropping redundant key names (with size-reduction invariant).
+    - Turn deduplication (`session-dedup`): detect exact-match duplicate message turns in lengthy multi-turn sessions (preserving atomic tool turns and active user prompt).
+  - [x] **Context Window & Headroom Management** _(2026-11-06)_:
+    - Conversation context reduction (`ccr`): retain system prompt and last $N$ turns while compressing or omitting intermediate turns with notice.
+    - Headroom trimmer: dynamically prune oldest intermediate turns to guarantee prompt fit within the selected model's context window minus completion tokens.
+    - Configured via request body `prompt_optimization` or header `X-EchoGate-Prompt-Optimization: ccr,headroom-trim` and `X-EchoGate-Prompt-Optimization-CCR-Turns`. Tested in unit and integration suites.
+  - [x] **Lossy Prompt Compression (Phase C)** _(2026-11-06)_:
+    - Offload token pruning (`method="lexical"`) and sentence centroid ranking (`method="extractive"`) to `inference-platform/` over HTTP via `POST /compress` to strictly preserve Echo Gate's architectural invariant of zero in-process ML models.
+    - Supported via request body `prompt_optimization.compress` and `compress_rate`, `compress_method`, reporting savings via `X-EchoGate-Prompt-Savings`.
+
+- [x] **2. Anthropic Messages Protocol Adapter (`POST /api/v1/messages`)** _(2026-11-07)_
+  - **Motivation**: Enable seamless drop-in integration for Anthropic SDK clients (Claude Code, Cursor, OpenCode, Python/TS `anthropic` SDKs) without client-side translation layers.
+  - **Bidirectional Wire Translation**:
+    - Normalize Anthropic request format (`system` string/array, `messages` with structured text/image blocks) to Echo Gate's internal representation.
+    - Translate gateway responses back into native Anthropic `message` structures and stop reasons.
+  - **Streaming Parity**:
+    - Map internal streaming tokens to Anthropic SSE event format (`message_start`, `content_block_start`, `content_block_delta`, `message_delta`, `message_stop`).
+    - Support instant and natural-paced cache hit playback directly into Anthropic SSE stream format.
+  - **Contract Integrity**:
+    - Snapshot contract tests updated and verified in `tests/contract/test_openapi_snapshot.py`. Mounted at `/api/v1/messages` and alias `/v1/messages`.
+
+- [x] **3. Zero-Retention Mode & In-Flight PII Redaction** _(2026-11-26)_
+  - **Zero-Retention Mode (`disable_log`)**:
+    - Allow callers to pass `disable_log: true` or `X-EchoGate-Disable-Log: true` to bypass recording into PostgreSQL (`gateway_requests_log`, `llm_usage_log`, conversation history) and cache stores (Redis / Qdrant) for HIPAA/GDPR zero-trace compliance.
+  - **Pre-Routing PII Scrubber (`redact_pii`)**:
+    - Detect and mask sensitive entity types (Email, Phone, Credit Card with Luhn validation, SSN, IBAN) _prior_ to cache key generation or provider transmission.
+    - Guarantees sensitive customer data is never indexed into Qdrant vector store, Redis cache keys, or external provider logs.
+  - **Soft-Steering Guardrails (`guardrails`)**:
+    - Hard-blocking mode (`block`): evaluate inputs against policy rules, emit structured audit logs (`RoutingDecision.GUARDRAIL_BLOCKED`), and abort with HTTP 403 (`error_code: "guardrail_blocked"`) before cache lookup or upstream dispatch.
+    - Soft-steering mode (`inject`): append policy instructions directly to the system prompt, directing the downstream LLM to self-enforce behavior without failing the call.
+
+- [x] **4. Per-Request Gateway Directives (`cache_enabled`, `cache_ttl`, `retries`)** _(2026-11-07)_
+  - **Directives & Overrides**:
+    - Allow client callers to override gateway caching and retry behavior per request via body (`cache_enabled`, `cache_ttl`, `retries`) and headers (`X-EchoGate-Cache`, `X-EchoGate-Cache-TTL`, `X-EchoGate-Retries`).
+    - Support `cache_enabled: false` (cache bypass / force refresh), custom `cache_ttl` in seconds (overriding retention policy calculation in Redis and Qdrant), and per-request `retries` bounds.
+
+- [x] **5. Natural Streaming Playback for Cache Hits** _(2026-11-07)_
+  - **Smooth Token/Word Chunking**:
+    - Replace monolithic single-frame SSE responses for streaming cache hits with natural word/token chunking and micro-interval pacing (`STREAM_CACHE_PACING_DELAY_MS`) to eliminate UI flickering and support typewriter rendering on streaming frontends.
+    - Support `X-EchoGate-Stream-Pacing: off` client opt-out while preserving `ChatCompletionChunk` SSE contract.
+
+---
+
+### Phase 6 — Interop & SDK drop-in parity
+
+**Status: ✅ complete (2026-11-18).** No changes to the cache, resilience, or
+tenancy invariants. Goal: an application written against the official OpenAI or
+Anthropic SDK can switch `base_url` to Echo Gate and keep working without a
+translation proxy, a dummy API key, or client-side header overrides. Gate held:
+snapshot test, SDK smoke (`openai` + `anthropic` clients), and the existing suite.
+
+Order within the phase is deliberate: these are small, independently shippable
+diffs, and the first three unblock SDK smoke tests that validate the rest.
+
+- [x] **1. Bearer-token auth parity** _(2026-11-17)_ — accept
+      `Authorization: Bearer <key>` as an alias for `X-API-Key`, resolved through
+      the same server-side key hash lookup. Never trust any caller-supplied
+      tenant/user value from the header. Extra beyond the original scope:
+      `Authorization: Bearer` also feeds the quota bucket and `request.state.api_key`
+      (so a Bearer caller is not billed to the anonymous fingerprint), and the
+      OpenAPI document advertises `BearerAuth` as an alternative on strict routes.
+      Where: `api/app/core/middlewares.py`, `api/app/core/identity.py`,
+      `api/app/core/constants.py`. Acceptance: the OpenAI Python/TS SDK works with
+      only `base_url` + `api_key`; `X-API-Key` and Anthropic's `x-api-key` keep
+      working; tests cover header precedence, malformed values, and unknown keys.
+- [x] **2. Model discovery `GET /v1/models` (and `/api/v1/models`)** _(2026-11-17)_ —
+      returns an OpenAI-shaped list from `DynamicModelRegistry`, including aliases
+      (`fast`, `cheap`, `quality`) and provider availability. Disabled models and
+      models on unconfigured providers stay hidden by default; an admin
+      `?include_unavailable=true` exposes them with `available`/`enabled` flags.
+      The Anthropic Models API envelope (`type`/`display_name`/`created_at`) is
+      selected by the `anthropic-version` header the Anthropic SDK always sends, so
+      `models.list()` works from both SDKs. Where:
+      `api/app/modules/llm/models_{controller,service,schema}.py`,
+      `model_registry.get_aliases()`,
+      `LlmProviderService.service_availability()`. Acceptance: `client.models.list()`
+      succeeds from both SDKs (verified against openai 3.52 and anthropic 2.9);
+      snapshot contract updated; response exposes model id and provider.
+- [x] **3. Error envelope parity** _(2026-11-17)_ — non-streaming failures now
+      answer with the provider-native envelope instead of FastAPI `{"detail": ...}`,
+      matching the OpenAI-shaped error the SSE path already emitted: OpenAI
+      `{"error": {...}}` for `/api/v1/chat/completions`, Anthropic
+      `{"type": "error", "error": {...}}` for `/api/v1/messages` and its `/v1`
+      alias. Implemented app-wide in `core/error_envelopes.py`
+      (`install_error_envelopes`, exact-path `surface_for_path`); every other route
+      keeps the default body. `error_code` remains the OpenAI `error.code` and is
+      echoed in `X-EchoGate-Error-Code`; `Retry-After`/`X-RateLimit-*` pass through,
+      and error responses carry `X-Gateway-Degradation` (`none` for `4xx`,
+      `hard_down` for terminal `5xx`). Validation keeps status `422`. Verified
+      against openai 3.52 (`RateLimitError`, `UnprocessableEntityError`) and
+      anthropic 2.9 (`ServiceUnavailableError` on `503`, `RateLimitError` on `429`).
+      Where: `api/app/core/error_envelopes.py`,
+      `chat/chat_controller.py`, `anthropic/anthropic_controller.py`,
+      `core/tests/test_error_envelopes.py`; snapshot updated (additive schemas plus
+      the two intentional operation changes).
+- [x] **4. OpenAI request-field parity + bounded `extra_body`** _(2026-11-18)_ — added
+      `stream_options` (`include_usage`), `seed`, `logprobs`/`top_logprobs`,
+      `parallel_tool_calls`, `metadata`, and size-limited `extra_body` passthrough
+      (≤64 keys / 64 KiB, merged into the upstream payload) to
+      `ChatCompletionRequest`. Unsupported fields now raise a 422 instead of being
+      silently dropped; the new answer-affecting fields participate in the exact
+      cache key. Streamed responses emit a final usage chunk when
+      `stream_options.include_usage` is set (upstream passthrough). Where:
+      `chat/chat_schema.py`, `llm/providers/common.py`,
+      `llm/llm_router_service.py`. Acceptance: snapshot updated; cache-key coverage
+      via `_generate_cache_key`.
+- [x] **5. Upstream provider prompt-cache passthrough** _(2026-11-18)_ — Anthropic
+      `cache_control` blocks are preserved through the adapter (private annotation on
+      `ChatMessage`, re-attached by the Claude payload builder, block-list `system`
+      when annotated) instead of being flattened away. OpenAI and Gemini implicit
+      cache counts are mapped onto `Usage` (`prompt_tokens_details.cached_tokens`);
+      Anthropic's `cache_read_input_tokens`/`cache_creation_input_tokens` are kept,
+      with `prompt_tokens` normalized to total input. `llm_usage_logs` gains
+      `upstream_cached_tokens`, `upstream_cache_read_input_tokens`, and
+      `upstream_cache_creation_input_tokens` (separate from the gateway cache
+      columns) and the cost job prices them with `core/pricing.py` multipliers
+      (OpenAI 0.5x reads; Anthropic 0.1x reads / 1.25x writes; Gemini 0.25x reads).
+      This is labelled **upstream prompt cache** everywhere, orthogonal to Echo
+      Gate's semantic cache. Where: `anthropic/anthropic_adapter.py`,
+      `llm/providers/{claude,gemini}.py`, `core/pricing.py`,
+      `LlmRouterService._log_usage`, `llm_usage/{model,schema,tasks}.py`,
+      `alembic/versions/a7b8c9d0e1f2_*`.
+- [x] **6. Multimodal content preservation** _(2026-11-18)_ — OpenAI `content`
+      arrays (text + `image_url`) and Anthropic `image`/`document` blocks are kept as
+      ordered private parts on `ChatMessage` and translated per provider instead of
+      being flattened or dropped. Unsupported block types fail loudly (422/400).
+      Semantic caching stays text-only: non-text requests bypass the cache unless
+      `cache_enabled: true` is set, in which case only exact lookups run and their
+      keys include a digest of the ordered parts. The decision is visible in
+      `X-Cache` on both streaming and non-streaming paths. Where:
+      `chat/chat_schema.py`, `anthropic/anthropic_adapter.py`,
+      `llm/providers/{common,claude,gemini}.py`, `llm/llm_router_service.py`,
+      `chat/chat_controller.py`, `anthropic/anthropic_controller.py`,
+      `prompt_optimization/prompt_optimizer.py`. Tests:
+      `tests/integration/test_multimodal_preservation.py`.

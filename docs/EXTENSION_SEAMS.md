@@ -16,7 +16,7 @@ A seam is a stable, documented extension point with a local OSS default:
 | **Identity** | `api/app/core/identity.py` | `ApiKeyIdentityProvider` (X-API-Key or `Authorization: Bearer`, server-side) | `OidcIdentityProvider` + session portal, appended in `default_provider()` |
 | **Metering** | `api/app/core/metering.py` | `NoopMeteringSink` (usage still lands in `llm_usage`) | Stripe recorder sink |
 | **Event bus** | `api/app/core/events.py` | `WebhookEventSink` — per-type `EVENTS_WEBHOOK_*` URLs, dropped when unset | Stripe/PagerDuty/Slack fan-out sink via `set_event_sink()` |
-| **Storage** | `api/app/core/storage.py` | Plain `RedisService()` / `QdrantClientService()` URLs (cache-backend selection planned under P7 / Phase 9; see `docs/adr/0004-pgvector-cache-backend.md`) | Managed-service clients (TLS, IAM auth, retry policy) |
+| **Storage** | `api/app/core/storage.py` | Plain `RedisService()` / `QdrantClientService()` URLs (cache-backend selection planned under Phase 9; see `docs/adr/0004-pgvector-cache-backend.md`) | Managed-service clients (TLS, IAM auth, retry policy) |
 | **Admin surface** | `api/app/main.py` | `/api/v1/admin/*` only | `billing:*` routes, mounted only when `features.is_enabled("billing")` |
 
 Behavior in the OSS build is unchanged: these are wiring refactorings, not
@@ -71,7 +71,9 @@ so the event volume tracks traffic instead of lookup count.
 import target, and the gate (`features.is_enabled("billing")`) is the
 enforcement. The full implementation (trial → active → past_due →
 deprovisioned webhooks, Stripe usage records, provision tiers) lives in the
-private cloud repo — metering first, then portal, then SSO.
+private cloud repo — metering first, then portal, then SSO. The open items
+are tracked in [`ROADMAP.md`](ROADMAP.md) §Phase 4 remainder; this doc is the
+seam record, not a second queue.
 
 ## Invariants
 

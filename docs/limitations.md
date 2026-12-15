@@ -17,8 +17,17 @@ The application connects to PostgreSQL using a non-owner role to guarantee that 
 
 ## 2. Deferred Capabilities
 
-- **Multi-Region Cache Replication**: Cross-region replication of cached entries is designed but deferred to Phase 4.
-- **Hosted Cloud Billing**: Billing endpoints (`/api/v1/billing/*`) are reserved for commercial deployment and intentionally excluded from the open-source gateway.
+Deferred feature work is tracked only in [`ROADMAP.md`](ROADMAP.md); this
+section just names the two design-level deferrals so nobody assumes they
+shipped:
+
+- **Multi-Region Cache Replication**: cross-region replication is designed
+  ([`MULTI_REGION_CACHE_FEDERATION.md`](MULTI_REGION_CACHE_FEDERATION.md)) but
+  not implemented — tracked, not scheduled, under ROADMAP §Cross-cutting.
+- **Hosted Cloud Billing**: billing endpoints (`/api/v1/billing/*`) are a
+  placeholder seam reserved for the commercial deployment and intentionally
+  excluded from the open-source gateway — tracked under ROADMAP §Phase 4
+  remainder.
 
 ---
 

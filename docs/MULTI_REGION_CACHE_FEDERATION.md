@@ -4,7 +4,9 @@
 > required by the Phase 1 resilience plan in [`docs/ROADMAP.md`](ROADMAP.md) so the
 > Qdrant collection schema does not accidentally add region-incompatible
 > assumptions. It ships no behavior: replication is disabled until implemented
-> off these seams.
+> off these seams. Implementation is tracked (not scheduled) in
+> [`ROADMAP.md` §Cross-cutting](ROADMAP.md#cross-cutting-independent-of-phase);
+> this doc is the design record, not a second queue.
 
 ## Goals & non-goals
 
