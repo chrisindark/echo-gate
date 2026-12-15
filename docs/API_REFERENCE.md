@@ -218,6 +218,7 @@ they take an explicit `?tenant_id=` with an admin key.
 | `POST` | `/api/v1/admin/cache/search` | Semantic or exact cache search (`mode: "exact"`). |
 | `DELETE` | `/api/v1/admin/cache/entry/{point_id}` | Evict one entry across Qdrant + Redis. |
 | `POST` | `/api/v1/admin/cache/evict` | Filtered bulk eviction, dry-run by default, capped at 1000 per call. |
+| `GET` | `/api/v1/admin/audit-log/` | Append-only audit trail of privileged actions (`audit:read` scope); filters by actor, action, target, request id, and time range. Every successful mutating admin request writes exactly one row (fail-open). |
 
 ### User keys and session (Supabase auth)
 
@@ -243,7 +244,7 @@ poetry run python -m app.scripts.create_admin_key create \
 
 - The plaintext (`ega_...`) is shown once; only a hash is stored.
 - Scopes are enforced per route (`cache:read`, `cache:write`, `gateway:read`,
-  `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `admin:*`).
+  `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `audit:read`, `admin:*`).
 - `admin:*` grants every scope; a narrower key must carry the route's scope.
 - An expired or revoked key is a `401`; an unscoped key is a `403`.
 

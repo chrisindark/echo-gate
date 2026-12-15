@@ -519,6 +519,14 @@ class AdminApiKeyGuard:
 
         request.state.admin_key_id = identity.key_id
         request.state.admin_key_name = identity.name
+        # Also stash on the raw scope: AdminAuditMiddleware (pure ASGI, no
+        # Request object) reads the actor from there after the response.
+        # Defensive: strict Request mocks in unit tests may lack ``scope``;
+        # the state stamps above are the fallback channel.
+        try:
+            request.scope["admin_key_id"] = identity.key_id
+        except Exception:
+            pass
         return identity
 
 

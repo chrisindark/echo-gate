@@ -161,6 +161,27 @@ any tenant context exists, so the row must be readable regardless of the active
 tenant. Access control is by key possession and is enforced in
 `app/core/guards.py`.
 
+#### `admin_audit_log`
+
+Append-only trail of privileged admin actions — one row per successful
+mutating request that passed `AdminApiKeyGuard`, written after the response by
+`AdminAuditMiddleware` (fail-open: a lost row logs a warning, never a 5xx).
+Rows hold operational metadata only (no prompt/response text, no secrets).
+
+| Column                | Type             | Notes                                                                            |
+| --------------------- | ---------------- | -------------------------------------------------------------------------------- |
+| `id`                  | int PK           |                                                                                  |
+| `actor_admin_key_id`  | int NULL         | `admin_api_keys.id` of the acting key; NULL reserved for system actions.         |
+| `action`              | varchar(255)     | `"{METHOD} {route_template}"`, e.g. `POST /api/v1/admin/llm-quota/`.             |
+| `target`              | varchar(512)     | Concrete request path (path params resolved); never contains secret material.    |
+| `request_id`          | varchar(64) NULL | Correlation id (`X-Correlation-ID`) for the request.                             |
+| `created_at`          | timestamptz      | No `updated_at` — the table is append-only.                                      |
+
+Global (no `tenant_id`), like `admin_api_keys`. RLS is enabled with a
+permissive policy for the application role, but the role is granted only
+`SELECT`/`INSERT`, so append-only is enforced by privilege. Reads require the
+`audit:read` admin scope (`GET /api/v1/admin/audit-log/`, `admin` surface).
+
 #### `shadow_cache_evaluations`
 
 What the cache _would_ have done for a request that a provider answered
@@ -248,6 +269,7 @@ RLS is then enabled per table. Every policy begins with
 | `llm_quota_rules`                    | **Quota:** visible when `tenant_id IS NULL` **or** matches the current tenant.                                            |
 | `conversations`, `messages`          | **User:** visible when tenant matches and `app.current_user = ''` **or** `user_id` matches.                               |
 | `api_keys`, `admin_api_keys`         | **No RLS** by design; key resolution happens before a tenant context exists.                                              |
+| `admin_audit_log`                    | **Global, append-only:** permissive policy for the app role, which holds only `SELECT`/`INSERT` grants; reads gated by the `audit:read` scope. |
 
 Both `USING` and `WITH CHECK` are set, so cross-tenant inserts are rejected.
 Identity is bound per transaction by `app/core/rls.py` as transaction-local GUCs

@@ -20,12 +20,17 @@ from app.core.middlewares import (
     UserMiddleware,
 )
 from app.main import app
+from app.modules.admin.admin_audit_middleware import AdminAuditMiddleware
 
 
 def test_correlation_middleware_is_registered_outermost():
     # Starlette stores the outermost middleware first in user_middleware.
+    # AdminAuditMiddleware sits directly inside correlation (it reads the
+    # correlation id the outer middleware stamps on the scope) and outside
+    # CORS/tenant/user, as before.
     assert [middleware.cls for middleware in app.user_middleware] == [
         CorrelationIdMiddleware,
+        AdminAuditMiddleware,
         CORSMiddleware,
         TenantContextMiddleware,
         UserMiddleware,

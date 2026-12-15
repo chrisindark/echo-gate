@@ -131,12 +131,21 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       the tenant's Redis/Qdrant cache entries, with a dry-run mode. Acceptance:
       expired rows are deleted on schedule; erasure removes DB and cache data;
       export is RLS-scoped and never returns another tenant's rows.
-- [ ] **3. Admin audit trail** — append-only `admin_audit_log` table (actor admin
+- [x] **3. Admin audit trail** — append-only `admin_audit_log` table (actor admin
       key id, action, target, request id, timestamp) written by every privileged
       route: key mint/rotate/revoke, quota CRUD, cache evict/warmup, retention, and
       erasure. Admin read endpoint with filters. Acceptance: no prompt/response
       text or secret material is stored; every privileged route writes exactly one
       row; migration and tests included.
+      **Implemented 2026-12-15** — `AdminAuditMiddleware` (pure ASGI, fail-open)
+      writes one row after every successful (2xx) non-GET request that passed
+      `AdminApiKeyGuard`, so existing and future admin routes are covered by
+      construction; retention/erasure endpoints (item 2) will be audited the
+      same way when they land. Append-only is enforced by privilege (app role
+      granted SELECT/INSERT only) plus a permissive RLS policy on the global
+      table. Read endpoint `GET /api/v1/admin/audit-log/` requires the new
+      `audit:read` scope and is mounted under the `admin` surface
+      (`ENABLED_SURFACES` lists containing `admin` or `all`).
 - [ ] **4. Per-tenant fairness** — add `max_concurrency` to quota rules and a
       per-tenant semaphore alongside the existing global/provider bulkheads.
       Preserve fail-open semantics: a tenant cap sheds with `429`, never blocks
