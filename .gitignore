@@ -41,6 +41,11 @@ run_test_results.csv
 opencode.jsonc
 .github/copilot-instructions.md
 
+# Repowise local index/cache (commit only shared config)
+.repowise/*
+!.repowise/config.yaml
+!.repowise/.gitignore
+
 # SQLite Database
 sqlite3.db
 sqlite3.db-shm
