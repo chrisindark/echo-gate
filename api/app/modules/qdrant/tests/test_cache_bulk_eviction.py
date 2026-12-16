@@ -256,9 +256,12 @@ class BulkEvictionTests(unittest.TestCase):
             self.service.bulk_evict(older_than_days=0, dry_run=False, now=NOW)
 
     def test_now_defaults_to_the_current_clock(self):
-        self.fake.points["stale"] = _entry(
-            "hash-stale", created_at=int(time.time()) - 5 * DAY
-        )
+        # The shared fixtures are anchored to the fixed NOW, which the real
+        # clock has since passed — refresh them so only the stale entry is old.
+        fresh = int(time.time())
+        for payload in self.fake.points.values():
+            payload["created_at"] = fresh
+        self.fake.points["stale"] = _entry("hash-stale", created_at=fresh - 5 * DAY)
         plan = self.service.bulk_evict(older_than_days=1, dry_run=True)
         self.assertEqual(plan["matched"], 1)
 

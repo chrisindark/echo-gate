@@ -28,6 +28,8 @@ try:
     ).api_v1_router
 except Exception:
     analytics_router = None
+from app.modules.admin.admin_audit_controller import api_v1_router as admin_audit_router
+from app.modules.admin.admin_audit_middleware import AdminAuditMiddleware
 from app.modules.anthropic.anthropic_controller import anthropic_router
 from app.modules.api_keys.api_keys_controller import api_v1_router as api_keys_router
 from app.modules.api_keys.user_api_keys_controller import user_api_v1_router
@@ -189,6 +191,10 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=list(EchoGateHeaders.EXPOSED_CORS_HEADERS),
 )
+# Admin audit trail: writes one row per successful privileged action.
+# Registered before CorrelationIdMiddleware so correlation stays outermost
+# (it stamps scope["correlation_id"], which the audit row reads).
+app.add_middleware(AdminAuditMiddleware)
 app.add_middleware(CorrelationIdMiddleware)
 
 
@@ -231,6 +237,7 @@ _include("provider_credentials", user_provider_credentials_router)
 _include("quota", llm_quota_router)
 _include("tenant_policies", tenant_policy_router)
 _include("cache_admin", cache_admin_router)
+_include("admin", admin_audit_router)
 
 # Extension seam: cloud-only surfaces (e.g. /api/v1/billing/*) register here,
 # and only when the ee overlay has flipped the feature registry. The OSS

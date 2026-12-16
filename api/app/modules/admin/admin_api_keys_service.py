@@ -64,6 +64,8 @@ KNOWN_SCOPES: frozenset[str] = frozenset(
         "gateway:read",
         "gateway:write",
         "usage:write",
+        # Read access to the append-only admin audit trail.
+        "audit:read",
     }
 )
 
