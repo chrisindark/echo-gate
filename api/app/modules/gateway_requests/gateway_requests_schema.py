@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class RoutingDecision(str, Enum):
@@ -60,6 +60,11 @@ class GatewayRequestLogBase(BaseModel):
     session_id: str | None = None
     conversation_id: str | None = None
     error_message: str | None = None
+    # Attribution: correlation/request id, OpenTelemetry trace id, and bounded
+    # caller-supplied metadata (customer id, feature, environment).
+    request_id: str | None = None
+    trace_id: str | None = None
+    metadata_: dict[str, Any] | None = Field(default=None, alias="metadata")
 
 
 class GatewayRequestLogCreate(GatewayRequestLogBase):

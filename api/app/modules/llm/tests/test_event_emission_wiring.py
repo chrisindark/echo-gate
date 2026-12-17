@@ -196,7 +196,7 @@ class _StubRedis:
 
 def _quota_service(redis, rpm_limit=10, tpm_limit=20000) -> LlmQuotaService:
     service = LlmQuotaService(redis_service=redis, session_factory=MagicMock())
-    service.get_applicable_limits = AsyncMock(return_value=(rpm_limit, tpm_limit))
+    service.get_applicable_limits = AsyncMock(return_value=(rpm_limit, tpm_limit, None))
     return service
 
 

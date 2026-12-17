@@ -143,7 +143,7 @@ def get_effective_limits(
     reflects configured limits rather than live counters. When no rule matches,
     the gateway falls back to its hardcoded defaults (10 RPM / 20000 TPM).
     """
-    max_rpm, max_tpm = quota_rule_service.preview_effective_limits(
+    max_rpm, max_tpm, max_concurrency = quota_rule_service.preview_effective_limits(
         admin,
         tenant_id=tenant_id,
         provider=provider,
@@ -154,6 +154,7 @@ def get_effective_limits(
         {
             "max_rpm": max_rpm,
             "max_tpm": max_tpm,
+            "max_concurrency": max_concurrency,
             "uses_defaults": max_rpm is None and max_tpm is None,
             "default_max_rpm": 10,
             "default_max_tpm": 20000,

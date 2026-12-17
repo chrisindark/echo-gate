@@ -25,5 +25,6 @@ class LlmQuotaRule(Base):
 
     max_rpm = Column(Integer, nullable=True)  # Requests Per Minute
     max_tpm = Column(Integer, nullable=True)  # Tokens Per Minute
+    max_concurrency = Column(Integer, nullable=True)  # Max in-flight requests
 
     is_active = Column(Boolean, default=True)

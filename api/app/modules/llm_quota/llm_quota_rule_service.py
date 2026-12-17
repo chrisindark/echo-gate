@@ -106,6 +106,7 @@ class LlmQuotaRuleService:
             tenant_id=data.tenant_id,
             max_rpm=data.max_rpm,
             max_tpm=data.max_tpm,
+            max_concurrency=data.max_concurrency,
             is_active=data.is_active,
         )
         with self._get_session(admin) as session:
@@ -215,8 +216,8 @@ class LlmQuotaRuleService:
         provider: str | None = None,
         model: str | None = None,
         user: str | None = None,
-    ) -> tuple[int | None, int | None]:
-        """Most restrictive ``(max_rpm, max_tpm)`` that would apply to a scope.
+    ) -> tuple[int | None, int | None, int | None]:
+        """Most restrictive ``(max_rpm, max_tpm, max_concurrency)`` for a scope.
 
         Mirrors the matching rules in ``LlmQuotaService.get_applicable_limits``
         (wildcards are ``IS NULL``) without touching Redis, so the UI can show
@@ -249,6 +250,7 @@ class LlmQuotaRuleService:
 
             max_rpm: int | None = None
             max_tpm: int | None = None
+            max_concurrency: int | None = None
             for rule in query.all():
                 if rule.max_rpm is not None and (
                     max_rpm is None or rule.max_rpm < max_rpm
@@ -258,4 +260,9 @@ class LlmQuotaRuleService:
                     max_tpm is None or rule.max_tpm < max_tpm
                 ):
                     max_tpm = int(rule.max_tpm)
-            return max_rpm, max_tpm
+                rule_max_concurrency = getattr(rule, "max_concurrency", None)
+                if rule_max_concurrency is not None and (
+                    max_concurrency is None or rule_max_concurrency < max_concurrency
+                ):
+                    max_concurrency = int(rule_max_concurrency)
+            return max_rpm, max_tpm, max_concurrency

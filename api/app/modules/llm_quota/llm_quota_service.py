@@ -61,7 +61,9 @@ class LlmQuotaService:
     # Rule lookups are shared across instances and cached briefly: the admin
     # surface invalidates them on every write, so the TTL only bounds staleness
     # from out-of-band database edits.
-    _limits_cache: dict[tuple, tuple[float, tuple[int | None, int | None]]] = {}
+    _limits_cache: dict[
+        tuple, tuple[float, tuple[int | None, int | None, int | None]]
+    ] = {}
     _limits_cache_ttl_seconds = 15.0
 
     @classmethod
@@ -102,7 +104,7 @@ class LlmQuotaService:
         model: str | None = None,
         user: str | None = None,
         tenant_id: str | None = None,
-    ) -> tuple[int | None, int | None]:
+    ) -> tuple[int | None, int | None, int | None]:
         with self._get_session() as session:
             query = session.query(LlmQuotaRule).filter(LlmQuotaRule.is_active.is_(True))
 
@@ -133,6 +135,7 @@ class LlmQuotaService:
 
             max_rpm: int | None = None
             max_tpm: int | None = None
+            max_concurrency: int | None = None
 
             for rule in rules:
                 rule_max_rpm = getattr(rule, "max_rpm", None)
@@ -145,8 +148,13 @@ class LlmQuotaService:
                     max_tpm is None or rule_max_tpm < max_tpm
                 ):
                     max_tpm = int(rule_max_tpm)
+                rule_max_concurrency = getattr(rule, "max_concurrency", None)
+                if rule_max_concurrency is not None and (
+                    max_concurrency is None or rule_max_concurrency < max_concurrency
+                ):
+                    max_concurrency = int(rule_max_concurrency)
 
-            return max_rpm, max_tpm
+            return max_rpm, max_tpm, max_concurrency
 
     async def get_applicable_limits(
         self,
@@ -154,7 +162,7 @@ class LlmQuotaService:
         model: str | None = None,
         user: str | None = None,
         tenant_id: str | None = None,
-    ) -> tuple[int | None, int | None]:
+    ) -> tuple[int | None, int | None, int | None]:
         key = (provider, model, user, tenant_id)
         cached = self._limits_cache.get(key)
         now = time.monotonic()
@@ -194,7 +202,7 @@ class LlmQuotaService:
         ``X-RateLimit-*`` headers. Raises 429/402 with the same headers when the
         request is refused, so a throttled client is told what to wait for.
         """
-        max_rpm, max_tpm = await self.get_applicable_limits(
+        max_rpm, max_tpm, _max_concurrency = await self.get_applicable_limits(
             provider, model, user, tenant_id
         )
         if max_rpm is None:

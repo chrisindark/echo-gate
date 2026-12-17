@@ -24,14 +24,21 @@ class LlmQuotaRuleBase(BaseModel):
 class LlmQuotaRuleCreate(LlmQuotaRuleBase):
     max_rpm: int | None = Field(default=None, ge=1)
     max_tpm: int | None = Field(default=None, ge=1)
+    max_concurrency: int | None = Field(default=None, ge=1)
     is_active: bool = True
 
     @model_validator(mode="after")
     def _require_a_limit(self) -> LlmQuotaRuleCreate:
         # A rule with neither limit would never restrict anything and would sit
         # in the table looking meaningful, so reject it at the boundary.
-        if self.max_rpm is None and self.max_tpm is None:
-            raise ValueError("At least one of max_rpm or max_tpm must be set.")
+        if (
+            self.max_rpm is None
+            and self.max_tpm is None
+            and self.max_concurrency is None
+        ):
+            raise ValueError(
+                "At least one of max_rpm, max_tpm, or max_concurrency must be set."
+            )
         return self
 
 
@@ -44,6 +51,7 @@ class LlmQuotaRuleUpdate(BaseModel):
     tenant_id: str | None = Field(default=None, max_length=100)
     max_rpm: int | None = Field(default=None, ge=1)
     max_tpm: int | None = Field(default=None, ge=1)
+    max_concurrency: int | None = Field(default=None, ge=1)
     is_active: bool | None = None
 
 
@@ -55,6 +63,7 @@ class LlmQuotaRuleResponse(BaseModel):
     tenant_id: str | None = None
     max_rpm: int | None = None
     max_tpm: int | None = None
+    max_concurrency: int | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime

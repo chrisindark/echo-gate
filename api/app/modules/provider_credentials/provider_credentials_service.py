@@ -26,9 +26,12 @@ from app.core.events import (
     emit_byok_credential_revoked,
 )
 from app.modules.provider_credentials.crypto import (
+    KEY_VERSION,
     CredentialDecryptionError,
+    CredentialRewrapError,
     decrypt_secret,
     encrypt_secret,
+    rewrap_secret,
 )
 from app.modules.provider_credentials.provider_credentials_model import (
     ProviderCredential,
@@ -254,7 +257,12 @@ class ProviderCredentialService:
                 )
             try:
                 secret = decrypt_secret(
-                    tenant_id, provider_name, active.id, active.ciphertext, active.nonce
+                    tenant_id,
+                    provider_name,
+                    active.id,
+                    active.ciphertext,
+                    active.nonce,
+                    key_version=active.key_version,
                 )
             except CredentialDecryptionError as exc:
                 raise ProviderCredentialError(str(exc)) from exc
@@ -269,6 +277,76 @@ class ProviderCredentialService:
             self._touch_last_used(active)
             session.commit()
         return resolved
+
+    def rewrap_credential(
+        self, credential_id: int, tenant_id: str, to_version: int = KEY_VERSION
+    ) -> ProviderCredential:
+        """Re-encrypt one credential with a different KEK version.
+
+        Decrypts with the row's current ``key_version`` and re-encrypts with
+        ``to_version`` (defaults to the active KEK). Returns the updated row.
+        """
+        with self._get_session() as session:
+            record = session.get(ProviderCredential, credential_id)
+            if record is None or record.tenant_id != tenant_id:
+                raise ValueError(
+                    f"Provider credential {credential_id} not found for tenant {tenant_id}"
+                )
+            if not record.is_active:
+                raise ValueError(
+                    f"Provider credential {credential_id} is not active; refusing to rewrap"
+                )
+            try:
+                ciphertext, nonce, key_version = rewrap_secret(
+                    tenant_id,
+                    record.provider,
+                    record.id,
+                    record.ciphertext,
+                    record.nonce,
+                    from_version=record.key_version,
+                    to_version=to_version,
+                )
+            except CredentialRewrapError:
+                raise
+            record.ciphertext = ciphertext
+            record.nonce = nonce
+            record.key_version = key_version
+            session.commit()
+            session.refresh(record)
+        return record
+
+    def rewrap_all(
+        self, tenant_id: str | None = None, to_version: int = KEY_VERSION
+    ) -> tuple[int, int]:
+        """Re-encrypt every (optionally tenant-scoped) active credential.
+
+        Returns ``(rewrapped, skipped)`` counts. Skipped rows are those whose
+        key version already matches ``to_version`` or that cannot be decrypted
+        with any configured KEK.
+        """
+        self._require_enabled()
+        with self._get_session() as session:
+            stmt = select(ProviderCredential).where(
+                ProviderCredential.is_active.is_(True)
+            )
+            if tenant_id is not None:
+                stmt = stmt.where(ProviderCredential.tenant_id == tenant_id)
+            rows = list(session.execute(stmt).scalars().all())
+
+        rewrapped = 0
+        skipped = 0
+        for record in rows:
+            if record.key_version == to_version:
+                skipped += 1
+                continue
+            try:
+                self.rewrap_credential(
+                    record.id, record.tenant_id, to_version=to_version
+                )
+                rewrapped += 1
+            except (CredentialRewrapError, ValueError):
+                skipped += 1
+        return rewrapped, skipped
 
     @staticmethod
     def _touch_last_used(record: ProviderCredential) -> None:

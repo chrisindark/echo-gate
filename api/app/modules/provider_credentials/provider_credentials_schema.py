@@ -34,3 +34,15 @@ class ProviderCredentialResponse(BaseModel):
     revoked_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class KEKRewrapRequest(BaseModel):
+    to_version: int | None = Field(
+        default=None, ge=1, description="KEK version to rewrap to (defaults to active)"
+    )
+
+
+class KEKRewrapResponse(BaseModel):
+    rewrapped: int
+    skipped: int
+    to_version: int

@@ -78,4 +78,12 @@ class LlmUsageLog(Base):
     # `python -m app.scripts.backfill_prompt_hashes`).
     prompt_hash = Column(String(64), nullable=True, index=True)
 
+    # Attribution metadata: request_id (correlation ID) joins a usage record to
+    # its gateway request, trace_id is the OpenTelemetry trace id, and metadata
+    # is a bounded caller-supplied attribution object (customer id, feature,
+    # environment). Never free-form prompt text.
+    request_id = Column(String(64), index=True, nullable=True)
+    trace_id = Column(String(64), index=True, nullable=True)
+    metadata_ = Column("metadata", JSON, nullable=True)
+
     extra_metadata = Column(JSON, nullable=True)
