@@ -44,6 +44,9 @@ from app.modules.provider_credentials.provider_credentials_controller import (
     user_api_v1_router as user_provider_credentials_router,
 )
 from app.modules.retention.retention_controller import api_v1_router as retention_router
+from app.modules.tenant_policy.tenant_model_allowlist_controller import (
+    api_v1_router as tenant_models_router,
+)
 
 try:
     conversation_router = importlib.import_module(
@@ -244,6 +247,7 @@ _include("tenant_policies", tenant_policy_router)
 _include("cache_admin", cache_admin_router)
 _include("admin", admin_audit_router)
 _include("admin", retention_router)
+_include("admin", tenant_models_router)
 
 # Extension seam: cloud-only surfaces (e.g. /api/v1/billing/*) register here,
 # and only when the ee overlay has flipped the feature registry. The OSS

@@ -64,6 +64,14 @@ class ModelInfo(BaseModel):
         default=None,
         description="Ranked targets for an alias; null for a concrete model.",
     )
+    cost_known: bool = Field(
+        default=True,
+        description=(
+            "False when no price is defined for this model/provider in the "
+            "pricing catalog; such models are billed at $0 and surfaced in an "
+            "'unpriced' analytics bucket rather than a known-cost bucket."
+        ),
+    )
 
 
 class ModelListResponse(BaseModel):

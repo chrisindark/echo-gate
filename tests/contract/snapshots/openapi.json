@@ -1516,6 +1516,54 @@
         "title": "BaseAPIResponse[ConversationWithMessagesResponse]",
         "type": "object"
       },
+      "BaseAPIResponse_EffectiveModelSet_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectiveModelSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[EffectiveModelSet]",
+        "type": "object"
+      },
       "BaseAPIResponse_GatewayRequestLogResponse_": {
         "properties": {
           "error_code": {
@@ -2182,6 +2230,54 @@
         "title": "BaseAPIResponse[TenantEraseResponse]",
         "type": "object"
       },
+      "BaseAPIResponse_TenantModelAllowlistResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenantModelAllowlistResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[TenantModelAllowlistResponse]",
+        "type": "object"
+      },
       "BaseAPIResponse_TenantPrivacyPolicyListResponse_": {
         "properties": {
           "error_code": {
@@ -2734,6 +2830,58 @@
           }
         },
         "title": "BaseAPIResponse[list[ProviderCredentialResponse]]",
+        "type": "object"
+      },
+      "BaseAPIResponse_list_TenantModelAllowlistResponse__": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TenantModelAllowlistResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[list[TenantModelAllowlistResponse]]",
         "type": "object"
       },
       "BaseAPIResponse_list_str__": {
@@ -4539,6 +4687,38 @@
           "messages"
         ],
         "title": "ConversationWithMessagesResponse",
+        "type": "object"
+      },
+      "EffectiveModelSet": {
+        "description": "Resolved effective model set for a tenant/key.",
+        "properties": {
+          "allowed_models": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Provider service -> sorted list of allowed model ids.",
+            "title": "Allowed Models",
+            "type": "object"
+          },
+          "source": {
+            "description": "'global' when no tenant rows exist, 'tenant' when the tenant's allowlist restricts the global set.",
+            "title": "Source",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "allowed_models",
+          "source"
+        ],
+        "title": "EffectiveModelSet",
         "type": "object"
       },
       "EvaluationStatus": {
@@ -7026,6 +7206,12 @@
             "title": "Context Window",
             "type": "integer"
           },
+          "cost_known": {
+            "default": true,
+            "description": "False when no price is defined for this model/provider in the pricing catalog; such models are billed at $0 and surfaced in an 'unpriced' analytics bucket rather than a known-cost bucket.",
+            "title": "Cost Known",
+            "type": "boolean"
+          },
           "created": {
             "default": 0,
             "description": "Unix timestamp. The model registry carries no release dates, so this is 0 ('unknown') rather than an invented date.",
@@ -8366,6 +8552,92 @@
           }
         },
         "title": "TenantExportRequest",
+        "type": "object"
+      },
+      "TenantModelAllowlistCreate": {
+        "description": "Create or enable one allowed (service, model) row for a tenant.",
+        "properties": {
+          "model": {
+            "description": "Model id allowed for the tenant/provider.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "service": {
+            "description": "Provider service name (e.g. 'openai', 'claude').",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Service",
+            "type": "string"
+          },
+          "tenant_id": {
+            "description": "Tenant the row applies to.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "service",
+          "model"
+        ],
+        "title": "TenantModelAllowlistCreate",
+        "type": "object"
+      },
+      "TenantModelAllowlistResponse": {
+        "description": "Metadata for one allowlist row; no secrets are stored here.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "service",
+          "model",
+          "is_active",
+          "created_at"
+        ],
+        "title": "TenantModelAllowlistResponse",
+        "type": "object"
+      },
+      "TenantModelAllowlistUpdate": {
+        "description": "Partial update; only ``is_active`` is mutable.",
+        "properties": {
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_active"
+        ],
+        "title": "TenantModelAllowlistUpdate",
         "type": "object"
       },
       "TenantPrivacyPolicyListResponse": {
@@ -10277,6 +10549,439 @@
         "summary": "Run Retention Sweep",
         "tags": [
           "Retention (Admin)"
+        ]
+      }
+    },
+    "/api/v1/admin/tenant-models/": {
+      "get": {
+        "description": "List allowlist rows across every tenant, with optional filters.",
+        "operationId": "list_allowlist_entries_api_v1_admin_tenant_models__get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Filter by tenant",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by tenant",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "description": "Filter by provider",
+            "in": "query",
+            "name": "service",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by provider",
+              "title": "Service"
+            }
+          },
+          {
+            "description": "Filter by active flag",
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by active flag",
+              "title": "Is Active"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_list_TenantModelAllowlistResponse__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "List Allowlist Entries",
+        "tags": [
+          "Tenant Models (Admin)"
+        ]
+      },
+      "post": {
+        "description": "Allow a model for a tenant (create or reactivate).",
+        "operationId": "create_allowlist_entry_api_v1_admin_tenant_models__post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantModelAllowlistCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_TenantModelAllowlistResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Create Allowlist Entry",
+        "tags": [
+          "Tenant Models (Admin)"
+        ]
+      }
+    },
+    "/api/v1/admin/tenant-models/effective": {
+      "get": {
+        "description": "Resolve the effective model set for a tenant (global or allowlist-restricted).",
+        "operationId": "get_effective_model_set_api_v1_admin_tenant_models_effective_get",
+        "parameters": [
+          {
+            "description": "Tenant to resolve the model set for",
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "description": "Tenant to resolve the model set for",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_EffectiveModelSet_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Get Effective Model Set",
+        "tags": [
+          "Tenant Models (Admin)"
+        ]
+      }
+    },
+    "/api/v1/admin/tenant-models/{tenant_id}/{service}/{model}": {
+      "delete": {
+        "description": "Delete one allowlist row permanently.",
+        "operationId": "delete_allowlist_entry_api_v1_admin_tenant_models__tenant_id___service___model__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "title": "Service",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "title": "Model",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_NoneType_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Delete Allowlist Entry",
+        "tags": [
+          "Tenant Models (Admin)"
+        ]
+      },
+      "patch": {
+        "description": "Activate or deactivate one allowlist row.",
+        "operationId": "update_allowlist_entry_api_v1_admin_tenant_models__tenant_id___service___model__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "title": "Service",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "title": "Model",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantModelAllowlistUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_TenantModelAllowlistResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Update Allowlist Entry",
+        "tags": [
+          "Tenant Models (Admin)"
         ]
       }
     },

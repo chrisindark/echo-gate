@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 from dataclasses import dataclass, field
 
+from app.core.pricing import get_model_price_info
 from app.modules.llm.llm_provider_service import LlmProviderService
 from app.modules.llm.model_registry import DynamicModelRegistry, model_registry
 from app.modules.llm.models_schema import (
@@ -19,6 +20,9 @@ from app.modules.llm.models_schema import (
     ModelInfo,
     ModelListResponse,
     ModelTargetInfo,
+)
+from app.modules.tenant_policy.tenant_model_allowlist_service import (
+    tenant_model_allowlist_service,
 )
 
 ALIAS_OWNER = "echo-gate"
@@ -39,6 +43,7 @@ class CatalogEntry:
     enabled: bool
     providers: tuple[str, ...]
     context_window: int
+    cost_known: bool = True
     targets: tuple[ModelTargetInfo, ...] = field(default_factory=tuple)
 
     @property
@@ -59,6 +64,7 @@ class ModelCatalogService:
         byok_service=None,
     ) -> None:
         self.registry = registry or model_registry
+        self.tenant_id = tenant_id
         # Test doubles and lightweight deployments may implement the original
         # no-argument signature; only pass tenant state when it is supported.
         accepts_tenant = (
@@ -81,7 +87,37 @@ class ModelCatalogService:
         entries = self._alias_entries() + self._model_entries()
         if include_unavailable:
             return entries
-        return [entry for entry in entries if entry.visible]
+        entries = [entry for entry in entries if entry.visible]
+
+        # Filter by the caller's tenant allowlist: a model/alias is listed only
+        # when at least one of its targets is in the tenant's effective set.
+        if self.tenant_id:
+            effective = tenant_model_allowlist_service.get_effective_model_set(
+                self.tenant_id
+            )
+            allowed = effective.allowed_models
+            filtered: list[CatalogEntry] = []
+            for entry in entries:
+                usable = False
+                if entry.targets:
+                    # Alias: usable when any target is allowed + enabled.
+                    usable = any(
+                        t.model in allowed.get(t.service.strip().lower(), set())
+                        and t.enabled
+                        for t in entry.targets
+                    )
+                else:
+                    # Concrete model: allowed when it appears under any of its
+                    # hosting providers in the tenant's effective set.
+                    for svc in entry.providers:
+                        if entry.id in allowed.get(svc.strip().lower(), set()):
+                            usable = True
+                            break
+                if usable:
+                    filtered.append(entry)
+            entries = filtered
+
+        return entries
 
     def openai_response(
         self, *, include_unavailable: bool = False
@@ -146,6 +182,11 @@ class ModelCatalogService:
             # The router walks the ranked targets, so the alias works if any of
             # them is both configured and enabled.
             usable = [t for t in target_info if t.available and t.enabled]
+            # An alias is "priced" when at least one of its targets has a known
+            # price; otherwise it lands in the unpriced analytics bucket.
+            alias_cost_known = any(
+                get_model_price_info(t.service, t.model)[2] for t in target_info
+            )
             entries.append(
                 CatalogEntry(
                     id=alias,
@@ -155,6 +196,7 @@ class ModelCatalogService:
                     enabled=True,
                     providers=tuple(t.service for t in target_info),
                     context_window=self.registry.get_context_window(alias),
+                    cost_known=alias_cost_known,
                     targets=target_info,
                 )
             )
@@ -194,6 +236,11 @@ class ModelCatalogService:
                 )
                 else services[0]
             )
+            # Price is resolved against the canonical service so a model hosted
+            # under two service names (gemini/google-genai, claude/anthropic)
+            # reports a single consistent cost_known flag.
+            price_owner = canonical_owner or services[0]
+            _, _, cost_known = get_model_price_info(price_owner, model)
             entries.append(
                 CatalogEntry(
                     id=model,
@@ -202,6 +249,7 @@ class ModelCatalogService:
                     enabled=any(enabled for _, _, enabled in hosts[model]),
                     providers=tuple(services),
                     context_window=self.registry.get_context_window(model),
+                    cost_known=cost_known,
                 )
             )
         return entries
