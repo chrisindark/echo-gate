@@ -357,6 +357,19 @@ class LlmRouterService:
             asyncio.to_thread(self.llm_cache_service.record_hit, point_id)
         )
 
+    @staticmethod
+    def _strip_leaky_cache_info_fields(cache_info: dict[str, Any] | None) -> None:
+        """Remove matched-other-request prompt text from cache_info sent to clients.
+
+        ``top_1_prompt`` / ``top_2_prompt`` / ``top_3_prompt`` hold the prompt
+        text of *other* cached requests used during semantic matching. They must
+        never be returned to the requesting client (cross-user data leak).
+        """
+        if not cache_info:
+            return
+        for key in ("top_1_prompt", "top_2_prompt", "top_3_prompt"):
+            cache_info.pop(key, None)
+
     async def shutdown(self) -> None:
         """
         Close the service in the dependencies shutdown event, waiting for any background tasks to finish.
@@ -1216,7 +1229,9 @@ class LlmRouterService:
             breakdown.update(semantic_result["latency_breakdown"])
 
         if semantic_result.get("response"):
-            return semantic_result["response"], semantic_result
+            response = semantic_result["response"]
+            self._strip_leaky_cache_info_fields(response.cache_info)
+            return response, semantic_result
 
         return None, semantic_result
 
@@ -3307,6 +3322,7 @@ class LlmRouterService:
                 subject_modifier = semantic_result.get("subject_modifier", None)
                 action_modifier = semantic_result.get("action_modifier", None)
                 miss_cache_info = semantic_result.get("miss_cache_info")
+                self._strip_leaky_cache_info_fields(miss_cache_info)
                 embeddings = semantic_result.get("embeddings")
 
             t_provider_start = time.perf_counter()
@@ -3819,6 +3835,7 @@ class LlmRouterService:
                 subject_modifier = semantic_result.get("subject_modifier", None)
                 action_modifier = semantic_result.get("action_modifier", None)
                 miss_cache_info = semantic_result.get("miss_cache_info")
+                self._strip_leaky_cache_info_fields(miss_cache_info)
                 embeddings = semantic_result.get("embeddings")
 
             # 4. Stream from provider with guarded accumulator

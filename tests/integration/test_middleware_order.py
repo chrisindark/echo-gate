@@ -12,7 +12,6 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from starlette.middleware.cors import CORSMiddleware
 
-from app.core.idempotency import IdempotencyMiddleware
 from app.core.identity import Identity
 from app.core.logger import get_correlation_id
 from app.core.middlewares import (
@@ -28,15 +27,12 @@ def test_correlation_middleware_is_registered_outermost():
     # Starlette stores the outermost middleware first in user_middleware.
     # AdminAuditMiddleware sits directly inside correlation (it reads the
     # correlation id the outer middleware stamps on the scope) and outside
-    # CORS/tenant/user, as before. IdempotencyMiddleware runs right after
-    # TenantContextMiddleware (owner identity resolved) and before UserMiddleware
-    # and the route dependencies.
+    # CORS/tenant/user, as before.
     assert [middleware.cls for middleware in app.user_middleware] == [
         CorrelationIdMiddleware,
         AdminAuditMiddleware,
         CORSMiddleware,
         TenantContextMiddleware,
-        IdempotencyMiddleware,
         UserMiddleware,
     ]
 
