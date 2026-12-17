@@ -39,6 +39,7 @@ compatibility.
 | `X-Admin-Key` | `/api/v1/admin/*`, trace/usage writes, verifier | Scoped operator credential. Required by every admin route; see [Admin authentication](#admin-authentication). |
 | `X-Session-ID` / `X-EchoGate-Session-ID` | chat | Binds the request to a session cache scope. |
 | `X-Conversation-ID` / `X-EchoGate-Conversation-ID` | chat | Binds the request to a conversation cache scope. |
+| `Idempotency-Key` | chat, messages | Optional. Replays the stored non-streaming response for the same tenant + key + request hash; same key with a different body returns `409`. Streaming requests with an idempotency key are rejected (`400`). |
 | `X-Request-ID` / `X-Correlation-ID` | all | Accepted and echoed back for tracing. |
 
 `X-API-Key` (or its Bearer alias) is the **only** source of tenant and user
@@ -67,6 +68,7 @@ body; body values win over headers.
 | `X-Gateway-Degradation` | Response | same | `none`, `fallback`, `cache_degraded`, … Error responses use `none` for `4xx` and `hard_down` for terminal `5xx`. |
 | `X-EchoGate-Error-Code` | Response | chat, messages | Stable classification (`provider_rate_limit`, `provider_unavailable`, …). |
 | `X-Cache` | Response | chat, messages | `HIT`, `MISS`, or `BYPASS`. |
+| `X-EchoGate-Idempotency-Replay` | Response | chat, messages | `true` when the response was replayed from a stored idempotency record. |
 | `anthropic-version` | Response | messages | Always `2023-06-01` for Anthropic client compatibility. |
 
 ### Chat authentication
@@ -117,6 +119,7 @@ first failing field in `param` (OpenAI) or prefix it to the message. Any
 - `402` — prepaid budget exhausted (`budget:<api_key>` ≤ 0 in Redis).
 - `403` — a valid admin key lacks the scope the route requires.
 - `404` — resource not found on CRUD endpoints.
+- `409` — idempotency conflict: same key reused with a different request body, or same key already in progress.
 - `429` — RPM/TPM quota exceeded, or global/per-provider bulkhead shedding load.
 - `500` — unexpected controller error.
 - `503` — no candidate provider could answer (all targets failed, breaker open, or
@@ -219,6 +222,9 @@ they take an explicit `?tenant_id=` with an admin key.
 | `DELETE` | `/api/v1/admin/cache/entry/{point_id}` | Evict one entry across Qdrant + Redis. |
 | `POST` | `/api/v1/admin/cache/evict` | Filtered bulk eviction, dry-run by default, capped at 1000 per call. |
 | `GET` | `/api/v1/admin/audit-log/` | Append-only audit trail of privileged actions (`audit:read` scope); filters by actor, action, target, request id, and time range. Every successful mutating admin request writes exactly one row (fail-open). |
+| `POST` | `/api/v1/admin/retention/sweep` | Run DB retention sweep now (also runs via Celery beat). Dry-run by default; `retention:write`. |
+| `POST` | `/api/v1/admin/tenants/{tenant_id}/export` | Export tenant-scoped DB rows (RLS-scoped). `retention:read`. |
+| `POST` | `/api/v1/admin/tenants/{tenant_id}/erase` | Erase tenant DB rows + Qdrant/Redis cache entries. Dry-run by default; real erase requires `confirm=true`; `retention:write`. |
 
 ### User keys and session (Supabase auth)
 
@@ -244,7 +250,8 @@ poetry run python -m app.scripts.create_admin_key create \
 
 - The plaintext (`ega_...`) is shown once; only a hash is stored.
 - Scopes are enforced per route (`cache:read`, `cache:write`, `gateway:read`,
-  `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `audit:read`, `admin:*`).
+  `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `audit:read`,
+  `retention:read`, `retention:write`, `admin:*`).
 - `admin:*` grants every scope; a narrower key must carry the route's scope.
 - An expired or revoked key is a `401`; an unscoped key is a `403`.
 

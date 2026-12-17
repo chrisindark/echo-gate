@@ -124,13 +124,24 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       alerts (error rate, breaker open, queue lag, budget exhaustion). Acceptance:
       scrape works locally; the chart renders with monitoring enabled; metrics
       initialization failure is logged and never blocks startup.
-- [ ] **2. Log/data retention and tenant erasure** — configurable retention for
+- [x] **2. Log/data retention and tenant erasure** — configurable retention for
       `gateway_requests`, `llm_usage`, `shadow_cache_evaluations`, and
       `cache_evaluations`, run by a Celery beat sweep under the system RLS context.
       Add admin-scoped tenant export and erasure endpoints that remove DB rows and
       the tenant's Redis/Qdrant cache entries, with a dry-run mode. Acceptance:
       expired rows are deleted on schedule; erasure removes DB and cache data;
       export is RLS-scoped and never returns another tenant's rows.
+      **Implemented (2026-12-16, pending final verification/commit):** config-driven
+      per-table retention (`RETENTION_*_DAYS`, disabled by default), Celery beat
+      `run_retention_sweep` (daily) + admin `POST /api/v1/admin/retention/sweep`
+      (`retention:write`, dry-run default). Tenant admin endpoints:
+      `POST /api/v1/admin/tenants/{tenant_id}/export` (`retention:read`, RLS-scoped
+      export of tenant DB rows; sensitive key/ciphertext fields omitted) and
+      `POST /api/v1/admin/tenants/{tenant_id}/erase` (`retention:write`, dry-run
+      default, `confirm=true` required for real erase). Erasure removes tenant rows
+      from gateway/usage/shadow/cache-audit/conversation/message/provider-credential/
+      api-key/quota/policy tables under tenant RLS context and purges tenant Qdrant
+      cache points + matching Redis exact-hash keys (best-effort, errors reported).
 - [x] **3. Admin audit trail** — append-only `admin_audit_log` table (actor admin
       key id, action, target, request id, timestamp) written by every privileged
       route: key mint/rotate/revoke, quota CRUD, cache evict/warmup, retention, and
@@ -159,13 +170,19 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       `EVENTS_ENABLED` kill switch stay unchanged. Acceptance: consumers can verify
       signatures; transient failures retry; exhausted deliveries are inspectable;
       no prompt text or credential keys enter the payload.
-- [ ] **6. Idempotency keys** — accept `Idempotency-Key` on completions and
+- [x] **6. Idempotency keys** — accept `Idempotency-Key` on completions and
       messages and replay the stored response for the same tenant + key + request
       hash, preventing double billing and duplicate traces on client retries.
       Define and document streaming behavior (bounded buffer replay or an explicit
       rejection). Acceptance: a retried request returns the same body and does not
       double-count usage; the same key with a different body returns `409`; expired
       keys fall through to normal processing.
+      **Implemented (2026-12-16):** Redis-backed non-streaming replay for
+      `/api/v1/chat/completions` and `/api/v1/messages` (and `/v1/messages` alias)
+      via `IdempotencyMiddleware` (`Idempotency-Key`, `X-EchoGate-Idempotency-Replay: true`
+      on replay). Same key + different body => `409`; in-progress duplicate => `409`.
+      Streaming + idempotency key => explicit `400` (no buffered replay yet).
+      Fail-open when Redis unavailable (request proceeds, no idempotency guarantee).
 
 ---
 

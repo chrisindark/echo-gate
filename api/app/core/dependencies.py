@@ -417,7 +417,8 @@ def get_llm_cache_collection_service() -> LlmCacheCollectionService:
 
 
 async def get_redis_service() -> RedisService:
-    return await DependencyContainer.get_redis_service()
+    # Request-path dependency: never ping on every call.
+    return await DependencyContainer.get_redis_service(ping=False)
 
 
 def get_reranker_service() -> RerankerService:

@@ -304,6 +304,16 @@ class Config:
 
         # Redis
         self.REDIS_TTL = int(os.getenv("REDIS_TTL", "3600"))  # Default 1 hour TTL
+
+        # Idempotency (Phase 7.6). Redis-backed replay for non-streaming
+        # completion requests. Fail-open when Redis is unavailable.
+        self.IDEMPOTENCY_ENABLED = _bool_env("IDEMPOTENCY_ENABLED", True)
+        self.IDEMPOTENCY_TTL_SECONDS = _int_env("IDEMPOTENCY_TTL_SECONDS", 86400)
+        self.IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS = _int_env(
+            "IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS", 120
+        )
+        self.IDEMPOTENCY_MAX_KEY_LENGTH = _int_env("IDEMPOTENCY_MAX_KEY_LENGTH", 256)
+
         self.USE_REDIS_EXACT_MATCHING = os.getenv(
             "USE_REDIS_EXACT_MATCHING", "false"
         ).lower()
@@ -445,6 +455,22 @@ class Config:
         # 0 disables capacity-based eviction; any positive value caps the
         # collection by deleting the lowest-retention-value points first.
         self.CACHE_RETENTION_MAX_POINTS = _int_env("CACHE_RETENTION_MAX_POINTS", 0)
+
+        # Log/data retention sweep (Phase 7.2). Days <= 0 disables a table.
+        self.RETENTION_ENABLED = _bool_env("RETENTION_ENABLED", False)
+        self.RETENTION_GATEWAY_REQUESTS_DAYS = _int_env(
+            "RETENTION_GATEWAY_REQUESTS_DAYS", 0
+        )
+        self.RETENTION_LLM_USAGE_DAYS = _int_env("RETENTION_LLM_USAGE_DAYS", 0)
+        self.RETENTION_SHADOW_CACHE_EVALUATIONS_DAYS = _int_env(
+            "RETENTION_SHADOW_CACHE_EVALUATIONS_DAYS", 0
+        )
+        self.RETENTION_CACHE_EVALUATIONS_DAYS = _int_env(
+            "RETENTION_CACHE_EVALUATIONS_DAYS", 0
+        )
+        self.RETENTION_SWEEP_BATCH_SIZE = max(
+            1, _int_env("RETENTION_SWEEP_BATCH_SIZE", 1000)
+        )
 
         # Prompt Token Optimization Pipeline (Phase 5 / P3)
         # Opt-in pre-processing pipeline for chat completion requests to reduce

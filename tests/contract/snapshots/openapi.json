@@ -1942,6 +1942,54 @@
         "title": "BaseAPIResponse[QdrantSearchResponse]",
         "type": "object"
       },
+      "BaseAPIResponse_RetentionSweepResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetentionSweepResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[RetentionSweepResponse]",
+        "type": "object"
+      },
       "BaseAPIResponse_ShadowCacheEvaluationListResponse_": {
         "properties": {
           "error_code": {
@@ -2036,6 +2084,102 @@
           }
         },
         "title": "BaseAPIResponse[ShadowCacheSummaryResponse]",
+        "type": "object"
+      },
+      "BaseAPIResponse_TenantDataExportResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenantDataExportResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[TenantDataExportResponse]",
+        "type": "object"
+      },
+      "BaseAPIResponse_TenantEraseResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenantEraseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[TenantEraseResponse]",
         "type": "object"
       },
       "BaseAPIResponse_TenantPrivacyPolicyListResponse_": {
@@ -7421,6 +7565,93 @@
         "title": "ReadinessStatus",
         "type": "string"
       },
+      "RetentionSweepResponse": {
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionTableResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "enabled",
+          "results"
+        ],
+        "title": "RetentionSweepResponse",
+        "type": "object"
+      },
+      "RetentionTableResult": {
+        "properties": {
+          "cutoff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoff"
+          },
+          "deleted": {
+            "default": 0,
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "matched": {
+            "default": 0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Days"
+          },
+          "skipped": {
+            "default": false,
+            "title": "Skipped",
+            "type": "boolean"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table"
+        ],
+        "title": "RetentionTableResult",
+        "type": "object"
+      },
       "RoutingDecision": {
         "enum": [
           "LLM",
@@ -7985,6 +8216,156 @@
           "min_equivalence_rate"
         ],
         "title": "ShadowReadiness",
+        "type": "object"
+      },
+      "TenantDataExportResponse": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "tables": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": "Tables",
+            "type": "object"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "truncated": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Truncated",
+            "type": "object"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "tables",
+          "counts",
+          "truncated"
+        ],
+        "title": "TenantDataExportResponse",
+        "type": "object"
+      },
+      "TenantEraseRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "TenantEraseRequest",
+        "type": "object"
+      },
+      "TenantEraseResponse": {
+        "properties": {
+          "db": {
+            "items": {
+              "$ref": "#/components/schemas/TenantEraseTableResult"
+            },
+            "title": "Db",
+            "type": "array"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "qdrant_deleted": {
+            "default": 0,
+            "title": "Qdrant Deleted",
+            "type": "integer"
+          },
+          "qdrant_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qdrant Error"
+          },
+          "qdrant_matched": {
+            "default": 0,
+            "title": "Qdrant Matched",
+            "type": "integer"
+          },
+          "redis_deleted": {
+            "default": 0,
+            "title": "Redis Deleted",
+            "type": "integer"
+          },
+          "redis_errors": {
+            "default": 0,
+            "title": "Redis Errors",
+            "type": "integer"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "dry_run",
+          "db"
+        ],
+        "title": "TenantEraseResponse",
+        "type": "object"
+      },
+      "TenantEraseTableResult": {
+        "properties": {
+          "deleted": {
+            "default": 0,
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "matched": {
+            "default": 0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "TenantEraseTableResult",
+        "type": "object"
+      },
+      "TenantExportRequest": {
+        "properties": {
+          "limit_per_table": {
+            "default": 10000,
+            "maximum": 50000.0,
+            "minimum": 1.0,
+            "title": "Limit Per Table",
+            "type": "integer"
+          }
+        },
+        "title": "TenantExportRequest",
         "type": "object"
       },
       "TenantPrivacyPolicyListResponse": {
@@ -9832,6 +10213,73 @@
         ]
       }
     },
+    "/api/v1/admin/retention/sweep": {
+      "post": {
+        "description": "Run the retention sweep now (also runs on Celery beat schedule).",
+        "operationId": "run_retention_sweep_api_v1_admin_retention_sweep_post",
+        "parameters": [
+          {
+            "description": "Count matching rows without deleting.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Count matching rows without deleting.",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_RetentionSweepResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Run Retention Sweep",
+        "tags": [
+          "Retention (Admin)"
+        ]
+      }
+    },
     "/api/v1/admin/tenant-policies/": {
       "get": {
         "description": "List configured per-tenant privacy and cache policies.",
@@ -10197,6 +10645,161 @@
         ]
       }
     },
+    "/api/v1/admin/tenants/{tenant_id}/erase": {
+      "post": {
+        "description": "Erase tenant DB rows and tenant-scoped cache entries.\n\nDry-run by default. Real erasure requires confirm=true.",
+        "operationId": "erase_tenant_data_api_v1_admin_tenants__tenant_id__erase_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantEraseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_TenantEraseResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Erase Tenant Data",
+        "tags": [
+          "Retention (Admin)"
+        ]
+      }
+    },
+    "/api/v1/admin/tenants/{tenant_id}/export": {
+      "post": {
+        "description": "Export tenant-scoped DB rows for the given tenant (no cross-tenant access).",
+        "operationId": "export_tenant_data_api_v1_admin_tenants__tenant_id__export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TenantExportRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_TenantDataExportResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Export Tenant Data",
+        "tags": [
+          "Retention (Admin)"
+        ]
+      }
+    },
     "/api/v1/analytics/dashboard": {
       "get": {
         "description": "Get aggregated analytics data for the dashboard (KPIs, time series, cache performance, model breakdown, and latency metrics).",
@@ -10500,6 +11103,22 @@
         "parameters": [
           {
             "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
             "name": "x-api-key",
             "required": false,
             "schema": {
@@ -10581,6 +11200,16 @@
               }
             },
             "description": "Prepaid budget exhausted."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Idempotency conflict (same key with different request body, or key already in progress)."
           },
           "422": {
             "content": {
@@ -12809,6 +13438,22 @@
           },
           {
             "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
             "name": "authorization",
             "required": false,
             "schema": {
@@ -12874,6 +13519,16 @@
               }
             },
             "description": "Prepaid budget exhausted."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnthropicErrorResponse"
+                }
+              }
+            },
+            "description": "Idempotency conflict (same key with different request body, or key already in progress)."
           },
           "422": {
             "content": {

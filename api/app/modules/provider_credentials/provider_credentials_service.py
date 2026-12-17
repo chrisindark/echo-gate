@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import config
@@ -141,7 +142,13 @@ class ProviderCredentialService:
             record.ciphertext = ciphertext
             record.nonce = nonce
             record.key_version = key_version
-            session.commit()
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                raise DuplicateProviderCredentialError(
+                    "A credential with this label or secret already exists for this provider"
+                ) from exc
             session.refresh(record)
 
         emit_byok_credential_created(

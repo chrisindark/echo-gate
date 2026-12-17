@@ -66,6 +66,9 @@ KNOWN_SCOPES: frozenset[str] = frozenset(
         "usage:write",
         # Read access to the append-only admin audit trail.
         "audit:read",
+        # Tenant data retention/erasure (Phase 7.2).
+        "retention:read",
+        "retention:write",
     }
 )
 

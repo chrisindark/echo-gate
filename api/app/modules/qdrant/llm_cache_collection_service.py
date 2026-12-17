@@ -689,6 +689,84 @@ class LlmCacheCollectionService:
             points_selector=points_filter,
         )
 
+    def purge_tenant(
+        self,
+        *,
+        tenant_id: str,
+        dry_run: bool = True,
+        batch_size: int = MAX_BULK_EVICT_POINTS,
+        now: int | None = None,
+    ) -> dict[str, Any]:
+        """Delete all cache entries for a tenant (Phase 7.2 erasure)."""
+        import time
+
+        if not tenant_id or not str(tenant_id).strip():
+            raise ValueError("tenant_id is required")
+        tenant_id = str(tenant_id).strip()
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+        if now is None:
+            now = int(time.time())
+
+        eviction_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="tenant_id", match=models.MatchValue(value=tenant_id)
+                )
+            ]
+        )
+        matched = int(
+            self.client_service.count(
+                collection_name=self.collection_name,
+                count_filter=eviction_filter,
+                exact=True,
+            )
+        )
+        if dry_run or matched == 0:
+            return {
+                "matched": matched,
+                "deleted": 0,
+                "point_ids": [],
+                "exact_hashes": [],
+            }
+
+        deleted = 0
+        point_ids: list[str] = []
+        exact_hashes: list[str] = []
+        # Delete by ID batches so we can collect every exact_hash before removal.
+        while True:
+            records, _ = self.client_service.scroll(
+                collection_name=self.collection_name,
+                scroll_filter=eviction_filter,
+                limit=batch_size,
+                with_payload=["exact_hash"],
+            )
+            if not records:
+                break
+            batch_ids = [str(record.id) for record in records]
+            point_ids.extend(batch_ids)
+            exact_hashes.extend(
+                [
+                    (record.payload or {}).get("exact_hash")
+                    for record in records
+                    if (record.payload or {}).get("exact_hash")
+                ]
+            )
+            self.client_service.delete(
+                collection_name=self.collection_name,
+                points_selector=models.PointIdsList(points=batch_ids),
+                wait=True,
+            )
+            deleted += len(batch_ids)
+            if len(batch_ids) < batch_size:
+                break
+        return {
+            "matched": matched,
+            "deleted": deleted,
+            "point_ids": point_ids,
+            "exact_hashes": list(dict.fromkeys(exact_hashes)),
+        }
+
     def bulk_evict(
         self,
         *,

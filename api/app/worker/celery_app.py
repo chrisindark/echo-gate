@@ -82,6 +82,7 @@ celery_app = Celery(
         "app.modules.gateway_requests.tasks",
         "app.modules.qdrant.tasks",
         "app.modules.cache_audit.tasks",
+        "app.modules.retention.tasks",
     ],
 )
 
@@ -101,6 +102,10 @@ beat_schedule = {
     "calibrate-intent-thresholds-hourly": {
         "task": "calibrate_intent_thresholds",
         "schedule": 3600.0,  # Runs every 1 hour
+    },
+    "run-retention-sweep-daily": {
+        "task": "run_retention_sweep",
+        "schedule": 86400.0,  # Runs every 24 hours
     },
 }
 

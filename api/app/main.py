@@ -13,6 +13,7 @@ from app.core.config import config
 from app.core.constants import EchoGateHeaders
 from app.core.dependencies import DependencyContainer
 from app.core.error_envelopes import install_error_envelopes
+from app.core.idempotency import IdempotencyMiddleware
 from app.core.logger import setup_logger
 from app.core.middlewares import (
     CorrelationIdMiddleware,
@@ -42,6 +43,7 @@ from app.modules.chat.chat_controller import (
 from app.modules.provider_credentials.provider_credentials_controller import (
     user_api_v1_router as user_provider_credentials_router,
 )
+from app.modules.retention.retention_controller import api_v1_router as retention_router
 
 try:
     conversation_router = importlib.import_module(
@@ -173,6 +175,9 @@ install_error_envelopes(app)
 # while resolving an API key still gets correlation headers and an access-log
 # line, and the reported duration covers the whole request.
 app.add_middleware(UserMiddleware)
+# Idempotency runs inside TenantContextMiddleware/UserMiddleware so owner
+# identity is resolved, but before route dependencies consume quota.
+app.add_middleware(IdempotencyMiddleware)
 app.add_middleware(TenantContextMiddleware)
 # Security: CORS configuration defaults to local web playground origins;
 # wildcard origins ("*") automatically disable allow_credentials to comply with browser CORS specs.
@@ -238,6 +243,7 @@ _include("quota", llm_quota_router)
 _include("tenant_policies", tenant_policy_router)
 _include("cache_admin", cache_admin_router)
 _include("admin", admin_audit_router)
+_include("admin", retention_router)
 
 # Extension seam: cloud-only surfaces (e.g. /api/v1/billing/*) register here,
 # and only when the ee overlay has flipped the feature registry. The OSS
