@@ -19,7 +19,7 @@ Most non-chat endpoints wrap their payload in `BaseAPIResponse`:
 ```json
 {
   "success": true,
-  "response": { },
+  "response": {},
   "status_code": 200,
   "error_message": null,
   "error_code": null
@@ -32,14 +32,15 @@ compatibility.
 
 ### Identity headers
 
-| Header | Used by | Effect |
-| --- | --- | --- |
-| `X-API-Key` | analytics, gateway-requests, llm-usage reads, chat, conversations, user keys | Resolved server-side to a `tenant_id`/`user_id`; establishes the Postgres RLS context. **Required** by analytics, gateway-requests, and llm-usage reads; **optional but validated** on chat and conversations. |
-| `Authorization: Bearer <key>` | same | Alias for `X-API-Key` so OpenAI SDK clients work unchanged. `X-API-Key` takes precedence when both are sent. |
-| `X-Admin-Key` | `/api/v1/admin/*`, trace/usage writes, verifier | Scoped operator credential. Required by every admin route; see [Admin authentication](#admin-authentication). |
-| `X-Session-ID` / `X-EchoGate-Session-ID` | chat | Binds the request to a session cache scope. |
-| `X-Conversation-ID` / `X-EchoGate-Conversation-ID` | chat | Binds the request to a conversation cache scope. |
-| `X-Request-ID` / `X-Correlation-ID` | all | Accepted and echoed back for tracing. |
+| Header                                             | Used by                                                                      | Effect                                                                                                                                                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-API-Key`                                        | analytics, gateway-requests, llm-usage reads, chat, conversations, user keys | Resolved server-side to a `tenant_id`/`user_id`; establishes the Postgres RLS context. **Required** by analytics, gateway-requests, and llm-usage reads; **optional but validated** on chat and conversations. |
+| `Authorization: Bearer <key>`                      | same                                                                         | Alias for `X-API-Key` so OpenAI SDK clients work unchanged. `X-API-Key` takes precedence when both are sent.                                                                                                   |
+| `X-Admin-Key`                                      | `/api/v1/admin/*`, trace/usage writes, verifier                              | Scoped operator credential. Required by every admin route; see [Admin authentication](#admin-authentication).                                                                                                  |
+| `X-Session-ID` / `X-EchoGate-Session-ID`           | chat                                                                         | Binds the request to a session cache scope.                                                                                                                                                                    |
+| `X-Conversation-ID` / `X-EchoGate-Conversation-ID` | chat                                                                         | Binds the request to a conversation cache scope.                                                                                                                                                               |
+| `Idempotency-Key`                                  | chat, messages                                                               | Optional. Replays the stored non-streaming response for the same tenant + key + request hash; same key with a different body returns `409`. Streaming requests with an idempotency key are rejected (`400`).   |
+| `X-Request-ID` / `X-Correlation-ID`                | all                                                                          | Accepted and echoed back for tracing.                                                                                                                                                                          |
 
 `X-API-Key` (or its Bearer alias) is the **only** source of tenant and user
 identity. `tenant_id` and `user_id` are not request fields: a body carrying them
@@ -52,22 +53,23 @@ body; body values win over headers.
 
 ### Control and optimization headers
 
-| Header | Direction | Used by | Effect |
-| --- | --- | --- | --- |
-| `X-EchoGate-Prompt-Optimization` / `X-Prompt-Optimization` | Request | chat, messages, conversations | `true`, `false`, or comma-separated strategies: `whitespace`, `session-dedup`, `json-table`, `ccr`, `headroom-trim`, `compress`. |
-| `X-EchoGate-Prompt-Optimization-CCR-Turns` | Request | same | Integer (default `5`): recent turns kept in full fidelity when CCR is active. |
-| `X-EchoGate-Cache` / `X-Cache-Control` | Request | same | `true` to enforce, `false` / `bypass` / `off` / `no-cache` to bypass and force a fresh provider call (`X-Cache: BYPASS`). |
-| `X-EchoGate-Cache-TTL` / `X-Cache-TTL` | Request | same | Integer seconds override for cache retention across Redis and Qdrant. |
-| `X-EchoGate-Retries` / `X-Retries` | Request | same | Integer 0–10: maximum retry attempts against the upstream provider. |
-| `X-EchoGate-Stream-Pacing` / `X-Stream-Pacing` | Request | same | `natural` / `true`, `off` / `false` / `instant`, or a float millisecond delay. |
-| `X-Timeout-Budget-Ms` / `X-EchoGate-Timeout-Budget-Ms` | Request | same | Millisecond timeout budget for upstream generation. |
-| `X-Cache-Prefer: instant` | Request | chat (`stream: true`) | Serve a hit as one JSON body instead of replaying SSE chunks. |
-| `X-EchoGate-Prompt-Optimization` | Response | same | `applied` when optimization changed the prompt and saved tokens. |
-| `X-EchoGate-Prompt-Savings` | Response | same | `tokens=<n>,chars=<n>`. |
-| `X-Gateway-Degradation` | Response | same | `none`, `fallback`, `cache_degraded`, … Error responses use `none` for `4xx` and `hard_down` for terminal `5xx`. |
-| `X-EchoGate-Error-Code` | Response | chat, messages | Stable classification (`provider_rate_limit`, `provider_unavailable`, …). |
-| `X-Cache` | Response | chat, messages | `HIT`, `MISS`, or `BYPASS`. |
-| `anthropic-version` | Response | messages | Always `2023-06-01` for Anthropic client compatibility. |
+| Header                                                     | Direction | Used by                       | Effect                                                                                                                           |
+| ---------------------------------------------------------- | --------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `X-EchoGate-Prompt-Optimization` / `X-Prompt-Optimization` | Request   | chat, messages, conversations | `true`, `false`, or comma-separated strategies: `whitespace`, `session-dedup`, `json-table`, `ccr`, `headroom-trim`, `compress`. |
+| `X-EchoGate-Prompt-Optimization-CCR-Turns`                 | Request   | same                          | Integer (default `5`): recent turns kept in full fidelity when CCR is active.                                                    |
+| `X-EchoGate-Cache` / `X-Cache-Control`                     | Request   | same                          | `true` to enforce, `false` / `bypass` / `off` / `no-cache` to bypass and force a fresh provider call (`X-Cache: BYPASS`).        |
+| `X-EchoGate-Cache-TTL` / `X-Cache-TTL`                     | Request   | same                          | Integer seconds override for cache retention across Redis and Qdrant.                                                            |
+| `X-EchoGate-Retries` / `X-Retries`                         | Request   | same                          | Integer 0–10: maximum retry attempts against the upstream provider.                                                              |
+| `X-EchoGate-Stream-Pacing` / `X-Stream-Pacing`             | Request   | same                          | `natural` / `true`, `off` / `false` / `instant`, or a float millisecond delay.                                                   |
+| `X-Timeout-Budget-Ms` / `X-EchoGate-Timeout-Budget-Ms`     | Request   | same                          | Millisecond timeout budget for upstream generation.                                                                              |
+| `X-Cache-Prefer: instant`                                  | Request   | chat (`stream: true`)         | Serve a hit as one JSON body instead of replaying SSE chunks.                                                                    |
+| `X-EchoGate-Prompt-Optimization`                           | Response  | same                          | `applied` when optimization changed the prompt and saved tokens.                                                                 |
+| `X-EchoGate-Prompt-Savings`                                | Response  | same                          | `tokens=<n>,chars=<n>`.                                                                                                          |
+| `X-Gateway-Degradation`                                    | Response  | same                          | `none`, `fallback`, `cache_degraded`, … Error responses use `none` for `4xx` and `hard_down` for terminal `5xx`.                 |
+| `X-EchoGate-Error-Code`                                    | Response  | chat, messages                | Stable classification (`provider_rate_limit`, `provider_unavailable`, …).                                                        |
+| `X-Cache`                                                  | Response  | chat, messages                | `HIT`, `MISS`, or `BYPASS`.                                                                                                      |
+| `X-EchoGate-Idempotency-Replay`                            | Response  | chat, messages                | `true` when the response was replayed from a stored idempotency record.                                                          |
+| `anthropic-version`                                        | Response  | messages                      | Always `2023-06-01` for Anthropic client compatibility.                                                                          |
 
 ### Chat authentication
 
@@ -79,7 +81,7 @@ body; body values win over headers.
 2. **Quota guard** — RPM/TPM/budget enforcement.
 
 Auth runs first so an invalid key is rejected without consuming rate-limit budget.
-Supplying an unusable key is always an error; only *omitting* one is anonymous.
+Supplying an unusable key is always an error; only _omitting_ one is anonymous.
 
 ### Rate-limit headers
 
@@ -101,11 +103,11 @@ The two SDK completion surfaces answer with the provider-native envelope so the
 official SDKs raise typed errors; gateway-native routes keep FastAPI's
 `{"detail": ...}`.
 
-| Surface | Error body |
-| --- | --- |
-| `POST /api/v1/chat/completions` | `{"error": {"message", "type", "param"?, "code"?}}` (OpenAI) |
+| Surface                                      | Error body                                                    |
+| -------------------------------------------- | ------------------------------------------------------------- |
+| `POST /api/v1/chat/completions`              | `{"error": {"message", "type", "param"?, "code"?}}` (OpenAI)  |
 | `POST /api/v1/messages`, `POST /v1/messages` | `{"type": "error", "error": {"type", "message"}}` (Anthropic) |
-| Everything else | `{"detail": ...}` |
+| Everything else                              | `{"detail": ...}`                                             |
 
 On the OpenAI surface `code` is the gateway/provider `error_code` when one
 exists, never a numeric status. Validation failures keep status `422` and name the
@@ -117,6 +119,7 @@ first failing field in `param` (OpenAI) or prefix it to the message. Any
 - `402` — prepaid budget exhausted (`budget:<api_key>` ≤ 0 in Redis).
 - `403` — a valid admin key lacks the scope the route requires.
 - `404` — resource not found on CRUD endpoints.
+- `409` — idempotency conflict: same key reused with a different request body, or same key already in progress.
 - `429` — RPM/TPM quota exceeded, or global/per-provider bulkhead shedding load.
 - `500` — unexpected controller error.
 - `503` — no candidate provider could answer (all targets failed, breaker open, or
@@ -134,37 +137,37 @@ schemas and full parameter lists live in `/docs`.
 
 ### Completion surfaces
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `POST` | `/api/v1/chat/completions` | OpenAI-compatible chat, streaming and non-streaming. |
-| `POST` | `/api/v1/messages` | Native Anthropic Messages, streaming and non-streaming. |
-| `POST` | `/v1/messages` | `api/v1` alias used by Anthropic SDKs. |
-| `POST` | `/api/v1/chat/estimate` | Prompt tokens + cheapest-first cost matrix across enabled models, no provider call. |
-| `GET` | `/v1/models` | Model list in the envelope selected by `anthropic-version`. |
-| `GET` | `/api/v1/models` | Same list. `?include_unavailable=true` with an admin key shows disabled/unconfigured models. |
+| Method | Path                       | Notes                                                                                        |
+| ------ | -------------------------- | -------------------------------------------------------------------------------------------- |
+| `POST` | `/api/v1/chat/completions` | OpenAI-compatible chat, streaming and non-streaming.                                         |
+| `POST` | `/api/v1/messages`         | Native Anthropic Messages, streaming and non-streaming.                                      |
+| `POST` | `/v1/messages`             | `api/v1` alias used by Anthropic SDKs.                                                       |
+| `POST` | `/api/v1/chat/estimate`    | Prompt tokens + cheapest-first cost matrix across enabled models, no provider call.          |
+| `GET`  | `/v1/models`               | Model list in the envelope selected by `anthropic-version`.                                  |
+| `GET`  | `/api/v1/models`           | Same list. `?include_unavailable=true` with an admin key shows disabled/unconfigured models. |
 
 ### Stateful conversations
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/v1/conversations` | List (RLS-scoped). |
-| `POST` | `/api/v1/conversations` | Create a thread. |
-| `GET` | `/api/v1/conversations/{conversation_id}` | Thread with messages. |
-| `PATCH` | `/api/v1/conversations/{conversation_id}` | Rename. |
-| `DELETE` | `/api/v1/conversations/{conversation_id}` | Cascade delete. |
-| `POST` | `/api/v1/conversations/{conversation_id}/chat` | History-aware completion; persists both turns atomically. |
+| Method   | Path                                           | Notes                                                     |
+| -------- | ---------------------------------------------- | --------------------------------------------------------- |
+| `GET`    | `/api/v1/conversations`                        | List (RLS-scoped).                                        |
+| `POST`   | `/api/v1/conversations`                        | Create a thread.                                          |
+| `GET`    | `/api/v1/conversations/{conversation_id}`      | Thread with messages.                                     |
+| `PATCH`  | `/api/v1/conversations/{conversation_id}`      | Rename.                                                   |
+| `DELETE` | `/api/v1/conversations/{conversation_id}`      | Cascade delete.                                           |
+| `POST`   | `/api/v1/conversations/{conversation_id}/chat` | History-aware completion; persists both turns atomically. |
 
 ### Health and root
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/` | App metadata. |
-| `GET` | `/api/v1/health` | Basic health. |
-| `GET` | `/live`, `/api/v1/health/live` | Process liveness only. |
-| `GET` | `/ready`, `/api/v1/health/ready` | Readiness; gates on Postgres only (1s timeout). |
-| `GET` | `/health/deps`, `/api/v1/health/deps` | Non-gating dependency roll-up (Postgres, Redis, Qdrant, Celery). Always `200`; read `status`. |
-| `GET` | `/health/worker`, `/api/v1/health/worker` | Celery worker readiness. |
-| `GET` | `/health/celery`, `/api/v1/health/celery` | Celery worker and broker readiness alias. |
+| Method | Path                                      | Notes                                                                                         |
+| ------ | ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET`  | `/`                                       | App metadata.                                                                                 |
+| `GET`  | `/api/v1/health`                          | Basic health.                                                                                 |
+| `GET`  | `/live`, `/api/v1/health/live`            | Process liveness only.                                                                        |
+| `GET`  | `/ready`, `/api/v1/health/ready`          | Readiness; gates on Postgres only (1s timeout).                                               |
+| `GET`  | `/health/deps`, `/api/v1/health/deps`     | Non-gating dependency roll-up (Postgres, Redis, Qdrant, Celery). Always `200`; read `status`. |
+| `GET`  | `/health/worker`, `/api/v1/health/worker` | Celery worker readiness.                                                                      |
+| `GET`  | `/health/celery`, `/api/v1/health/celery` | Celery worker and broker readiness alias.                                                     |
 
 Redis and Qdrant are degradable, so a cache blip must not evict every replica
 from the load balancer: they are reported on `/health/deps`, never on `/ready`.
@@ -176,61 +179,64 @@ resolved from the API key; a different value is rejected with `403` and
 `error_code: tenant_scope_violation`. Admin cache diagnostics are the exception:
 they take an explicit `?tenant_id=` with an admin key.
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/v1/gateway-requests/` | List traces (`skip`, `limit`). Tenant key required. |
-| `GET` | `/api/v1/gateway-requests/{log_id}` | Trace with latency breakdown and judge scores. Tenant key required. |
-| `GET` | `/api/v1/gateway-requests/by-hash/{exact_hash}` | Lookup by exact cache hash. Tenant key required. |
-| `POST` | `/api/v1/gateway-requests/`, `PUT` `/{log_id}`, `DELETE` `/{log_id}` | Operator-only: admin key with `gateway:write`. |
-| `GET` | `/api/v1/gateway-requests/pending-evaluations` | Rows awaiting judge evaluation. Admin key with `gateway:read`. |
-| `POST` | `/api/v1/gateway-requests/evaluate` | Queue evaluation for pending rows. Admin key with `gateway:write`. |
-| `GET` | `/api/v1/analytics/dashboard` | KPIs, cache performance, model breakdown, latency, prompt attribution. |
-| `GET` | `/api/v1/analytics/latency` | Latency percentiles. |
-| `GET` | `/api/v1/shadow-cache/summary` | Would-be hit rate, equivalence, projected savings, readiness verdict. |
-| `GET` | `/api/v1/shadow-cache/evaluations` | Per-evaluation drill-down. |
+| Method | Path                                                                 | Notes                                                                  |
+| ------ | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET`  | `/api/v1/gateway-requests/`                                          | List traces (`skip`, `limit`). Tenant key required.                    |
+| `GET`  | `/api/v1/gateway-requests/{log_id}`                                  | Trace with latency breakdown and judge scores. Tenant key required.    |
+| `GET`  | `/api/v1/gateway-requests/by-hash/{exact_hash}`                      | Lookup by exact cache hash. Tenant key required.                       |
+| `POST` | `/api/v1/gateway-requests/`, `PUT` `/{log_id}`, `DELETE` `/{log_id}` | Operator-only: admin key with `gateway:write`.                         |
+| `GET`  | `/api/v1/gateway-requests/pending-evaluations`                       | Rows awaiting judge evaluation. Admin key with `gateway:read`.         |
+| `POST` | `/api/v1/gateway-requests/evaluate`                                  | Queue evaluation for pending rows. Admin key with `gateway:write`.     |
+| `GET`  | `/api/v1/analytics/dashboard`                                        | KPIs, cache performance, model breakdown, latency, prompt attribution. |
+| `GET`  | `/api/v1/analytics/latency`                                          | Latency percentiles.                                                   |
+| `GET`  | `/api/v1/shadow-cache/summary`                                       | Would-be hit rate, equivalence, projected savings, readiness verdict.  |
+| `GET`  | `/api/v1/shadow-cache/evaluations`                                   | Per-evaluation drill-down.                                             |
 
 ### Usage and diagnostics
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/v1/llm-usage/`, `/api/v1/llm-usage/{log_id}` | List / read usage logs. Tenant key required. |
-| `POST` | `/api/v1/llm-usage/`, `PUT`/`DELETE` `/api/v1/llm-usage/{log_id}` | Usage-log writes. Admin key with `usage:write`. |
-| `POST` | `/api/v1/llm-usage/calculate-costs` | Queue background cost calculation. Admin key with `usage:write`. |
-| `POST` | `/api/v1/chat/completions/semantic-search` | Candidate retrieval only. Admin key with `cache:read`; `?tenant_id=` selects the scope. |
-| `POST` | `/api/v1/chat/completions/exact-search` | Exact lookup only. Admin key with `cache:read`. |
-| `POST` | `/api/v1/chat/completions/cache-save` | Write a `{request, response}` pair directly. Admin key with `cache:write`. |
-| `POST` | `/api/v1/qdrant/search` | Dense search across tenants. Admin key with `cache:read`. |
-| `POST` | `/api/v1/qdrant/search/rrf` | Hybrid dense + sparse RRF search. Admin key with `cache:read`. |
-| `POST` | `/api/v1/verifier/predict/rerank` | Cross-encoder rerank of candidate strings. Admin key with `gateway:read`. |
+| Method | Path                                                              | Notes                                                                                   |
+| ------ | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/llm-usage/`, `/api/v1/llm-usage/{log_id}`                | List / read usage logs. Tenant key required.                                            |
+| `POST` | `/api/v1/llm-usage/`, `PUT`/`DELETE` `/api/v1/llm-usage/{log_id}` | Usage-log writes. Admin key with `usage:write`.                                         |
+| `POST` | `/api/v1/llm-usage/calculate-costs`                               | Queue background cost calculation. Admin key with `usage:write`.                        |
+| `POST` | `/api/v1/chat/completions/semantic-search`                        | Candidate retrieval only. Admin key with `cache:read`; `?tenant_id=` selects the scope. |
+| `POST` | `/api/v1/chat/completions/exact-search`                           | Exact lookup only. Admin key with `cache:read`.                                         |
+| `POST` | `/api/v1/chat/completions/cache-save`                             | Write a `{request, response}` pair directly. Admin key with `cache:write`.              |
+| `POST` | `/api/v1/qdrant/search`                                           | Dense search across tenants. Admin key with `cache:read`.                               |
+| `POST` | `/api/v1/qdrant/search/rrf`                                       | Hybrid dense + sparse RRF search. Admin key with `cache:read`.                          |
+| `POST` | `/api/v1/verifier/predict/rerank`                                 | Cross-encoder rerank of candidate strings. Admin key with `gateway:read`.               |
 
 ### Admin operations
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET`/`POST` | `/api/v1/admin/api-keys/` | List / create keys. |
-| `DELETE` | `/api/v1/admin/api-keys/{key_id}` | Revoke. |
-| `POST` | `/api/v1/admin/api-keys/{key_id}/rotate` | Replace with a grace-period expiry on the old key. |
-| `GET`/`POST` | `/api/v1/admin/llm-quota/` | List / create quota rules. |
-| `GET`/`PATCH`/`DELETE` | `/api/v1/admin/llm-quota/{rule_id}` | Read / update / delete a rule. |
-| `GET` | `/api/v1/admin/llm-quota/effective` | Resolved limits for a caller. |
-| `GET` | `/api/v1/admin/llm-quota/tenants` | Tenants with rules. |
-| `POST` | `/api/v1/admin/cache/warmup` | Batch `(request, response)` seeding; per-item failures reported. |
-| `POST` | `/api/v1/admin/cache/search` | Semantic or exact cache search (`mode: "exact"`). |
-| `DELETE` | `/api/v1/admin/cache/entry/{point_id}` | Evict one entry across Qdrant + Redis. |
-| `POST` | `/api/v1/admin/cache/evict` | Filtered bulk eviction, dry-run by default, capped at 1000 per call. |
-| `GET` | `/api/v1/admin/audit-log/` | Append-only audit trail of privileged actions (`audit:read` scope); filters by actor, action, target, request id, and time range. Every successful mutating admin request writes exactly one row (fail-open). |
+| Method                 | Path                                       | Notes                                                                                                                                                                                                         |
+| ---------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`/`POST`           | `/api/v1/admin/api-keys/`                  | List / create keys.                                                                                                                                                                                           |
+| `DELETE`               | `/api/v1/admin/api-keys/{key_id}`          | Revoke.                                                                                                                                                                                                       |
+| `POST`                 | `/api/v1/admin/api-keys/{key_id}/rotate`   | Replace with a grace-period expiry on the old key.                                                                                                                                                            |
+| `GET`/`POST`           | `/api/v1/admin/llm-quota/`                 | List / create quota rules.                                                                                                                                                                                    |
+| `GET`/`PATCH`/`DELETE` | `/api/v1/admin/llm-quota/{rule_id}`        | Read / update / delete a rule.                                                                                                                                                                                |
+| `GET`                  | `/api/v1/admin/llm-quota/effective`        | Resolved limits for a caller.                                                                                                                                                                                 |
+| `GET`                  | `/api/v1/admin/llm-quota/tenants`          | Tenants with rules.                                                                                                                                                                                           |
+| `POST`                 | `/api/v1/admin/cache/warmup`               | Batch `(request, response)` seeding; per-item failures reported.                                                                                                                                              |
+| `POST`                 | `/api/v1/admin/cache/search`               | Semantic or exact cache search (`mode: "exact"`).                                                                                                                                                             |
+| `DELETE`               | `/api/v1/admin/cache/entry/{point_id}`     | Evict one entry across Qdrant + Redis.                                                                                                                                                                        |
+| `POST`                 | `/api/v1/admin/cache/evict`                | Filtered bulk eviction, dry-run by default, capped at 1000 per call.                                                                                                                                          |
+| `GET`                  | `/api/v1/admin/audit-log/`                 | Append-only audit trail of privileged actions (`audit:read` scope); filters by actor, action, target, request id, and time range. Every successful mutating admin request writes exactly one row (fail-open). |
+| `POST`                 | `/api/v1/admin/retention/sweep`            | Run DB retention sweep now (also runs via Celery beat). Dry-run by default; `retention:write`.                                                                                                                |
+| `POST`                 | `/api/v1/admin/tenants/{tenant_id}/export` | Export tenant-scoped DB rows (RLS-scoped). `retention:read`.                                                                                                                                                  |
+| `POST`                 | `/api/v1/admin/tenants/{tenant_id}/erase`  | Erase tenant DB rows + Qdrant/Redis cache entries. Dry-run by default; real erase requires `confirm=true`; `retention:write`.                                                                                 |
 
 ### User keys and session (Supabase auth)
 
 Present only when Supabase auth is configured; these act on the caller's own
 tenant, not through `X-Admin-Key`.
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/v1/user/me` | Authenticated session profile. |
-| `GET`/`POST` | `/api/v1/user/api-keys` | List / create keys for the current tenant. |
-| `DELETE` | `/api/v1/user/api-keys/{key_id}` | Revoke. |
-| `POST` | `/api/v1/user/api-keys/{key_id}/rotate` | Rotate. |
+| Method       | Path                                    | Notes                                      |
+| ------------ | --------------------------------------- | ------------------------------------------ |
+| `GET`        | `/api/v1/user/me`                       | Authenticated session profile.             |
+| `GET`/`POST` | `/api/v1/user/api-keys`                 | List / create keys for the current tenant. |
+| `DELETE`     | `/api/v1/user/api-keys/{key_id}`        | Revoke.                                    |
+| `POST`       | `/api/v1/user/api-keys/{key_id}/rotate` | Rotate.                                    |
 
 ## Admin authentication
 
@@ -244,7 +250,8 @@ poetry run python -m app.scripts.create_admin_key create \
 
 - The plaintext (`ega_...`) is shown once; only a hash is stored.
 - Scopes are enforced per route (`cache:read`, `cache:write`, `gateway:read`,
-  `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `audit:read`, `admin:*`).
+  `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `audit:read`,
+  `retention:read`, `retention:write`, `admin:*`).
 - `admin:*` grants every scope; a narrower key must carry the route's scope.
 - An expired or revoked key is a `401`; an unscoped key is a `403`.
 

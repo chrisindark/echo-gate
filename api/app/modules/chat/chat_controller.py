@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -75,12 +75,14 @@ async def create_chat_completion(
     http_request: Request,
     request: ChatCompletionRequest,
     http_response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     llmRouterService: LlmRouterService = Depends(get_llm_router_service),
 ) -> ChatCompletionResponse | StreamingResponse:
     """
     Handle chat completions with semantic caching.
     """
     logger.info("Routing request to LLM Gateway...")
+    _ = idempotency_key  # surfaced in OpenAPI; enforced by IdempotencyMiddleware
 
     if not request.user:
         # Fallback to the identity resolved from X-API-Key by the middleware.
@@ -223,6 +225,7 @@ async def create_chat_completion(
         llm_response = await llmRouterService.generate_completion(
             request, api_key=api_key
         )
+
     for name, value in completion_headers(
         request=request,
         response=llm_response,

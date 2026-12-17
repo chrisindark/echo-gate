@@ -45,20 +45,20 @@ One row per phase, in working order. The detail for every item lives in its phas
 section below; this table exists so a reader knows where to start without reading
 the whole document.
 
-| Phase                               | State                                                                                   | Start here                                                                         |
-| ----------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 0 — OSS launch hygiene              | ✅ complete                                                                             | —                                                                                  |
-| 1 — Provider resilience             | ✅ complete                                                                             | —                                                                                  |
-| 1.5 — Shadow cache pipeline         | ✅ complete                                                                             | —                                                                                  |
-| 2 — Cache-quality loop              | ✅ complete                                                                             | —                                                                                  |
-| 3 — Serving performance             | ✅ complete                                                                             | —                                                                                  |
+| Phase                               | State                                                                                        | Start here                                                                          |
+| ----------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 0 — OSS launch hygiene              | ✅ complete                                                                                  | —                                                                                   |
+| 1 — Provider resilience             | ✅ complete                                                                                  | —                                                                                   |
+| 1.5 — Shadow cache pipeline         | ✅ complete                                                                                  | —                                                                                   |
+| 2 — Cache-quality loop              | ✅ complete                                                                                  | —                                                                                   |
+| 3 — Serving performance             | ✅ complete                                                                                  | —                                                                                   |
 | 4 — Open-core & commercialization   | Seams landed; portal/metering remainder is cloud-tier work outside this repo (tracked below) | [Phase 4 remainder](#phase-4-remainder--cloud-tier-follow-ups-outside-the-oss-repo) |
-| 5 — Gateway evolution               | ✅ complete                                                                             | —                                                                                  |
-| 6 — Interop & SDK parity            | ✅ complete (2026-11-18)                                                                | —                                                                                  |
-| 7 — SaaS operations & compliance    | ⏳ planned                                                                              | [Phase 7](#phase-7--saas-operations--compliance)                                   |
-| 8 — Data plane & commercial surface | ⏳ planned; BYOK implemented (security review + KEK rotation pending)                   | [Phase 8](#phase-8--data-plane--commercial-surface)                                |
-| 9 — Cache backend portability       | ⏸ tracked, not scheduled                                                                | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense-first)                |
-| — Multi-region cache federation     | ⏸ design only, not scheduled (no phase; see Cross-cutting)                              | [Cross-cutting](#cross-cutting-independent-of-phase)                               |
+| 5 — Gateway evolution               | ✅ complete                                                                                  | —                                                                                   |
+| 6 — Interop & SDK parity            | ✅ complete (2026-11-18)                                                                     | —                                                                                   |
+| 7 — SaaS operations & compliance    | ⏳ planned                                                                                   | [Phase 7](#phase-7--saas-operations--compliance)                                    |
+| 8 — Data plane & commercial surface | ⏳ planned; BYOK implemented (security review + KEK rotation pending)                        | [Phase 8](#phase-8--data-plane--commercial-surface)                                 |
+| 9 — Cache backend portability       | ⏸ tracked, not scheduled                                                                     | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense-first)                 |
+| — Multi-region cache federation     | ⏸ design only, not scheduled (no phase; see Cross-cutting)                                   | [Cross-cutting](#cross-cutting-independent-of-phase)                                |
 
 **Rules:**
 
@@ -124,13 +124,24 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       alerts (error rate, breaker open, queue lag, budget exhaustion). Acceptance:
       scrape works locally; the chart renders with monitoring enabled; metrics
       initialization failure is logged and never blocks startup.
-- [ ] **2. Log/data retention and tenant erasure** — configurable retention for
+- [x] **2. Log/data retention and tenant erasure** — configurable retention for
       `gateway_requests`, `llm_usage`, `shadow_cache_evaluations`, and
       `cache_evaluations`, run by a Celery beat sweep under the system RLS context.
       Add admin-scoped tenant export and erasure endpoints that remove DB rows and
       the tenant's Redis/Qdrant cache entries, with a dry-run mode. Acceptance:
       expired rows are deleted on schedule; erasure removes DB and cache data;
       export is RLS-scoped and never returns another tenant's rows.
+      **Implemented (2026-12-16, pending final verification/commit):** config-driven
+      per-table retention (`RETENTION_*_DAYS`, disabled by default), Celery beat
+      `run_retention_sweep` (daily) + admin `POST /api/v1/admin/retention/sweep`
+      (`retention:write`, dry-run default). Tenant admin endpoints:
+      `POST /api/v1/admin/tenants/{tenant_id}/export` (`retention:read`, RLS-scoped
+      export of tenant DB rows; sensitive key/ciphertext fields omitted) and
+      `POST /api/v1/admin/tenants/{tenant_id}/erase` (`retention:write`, dry-run
+      default, `confirm=true` required for real erase). Erasure removes tenant rows
+      from gateway/usage/shadow/cache-audit/conversation/message/provider-credential/
+      api-key/quota/policy tables under tenant RLS context and purges tenant Qdrant
+      cache points + matching Redis exact-hash keys (best-effort, errors reported).
 - [x] **3. Admin audit trail** — append-only `admin_audit_log` table (actor admin
       key id, action, target, request id, timestamp) written by every privileged
       route: key mint/rotate/revoke, quota CRUD, cache evict/warmup, retention, and
@@ -159,13 +170,19 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       `EVENTS_ENABLED` kill switch stay unchanged. Acceptance: consumers can verify
       signatures; transient failures retry; exhausted deliveries are inspectable;
       no prompt text or credential keys enter the payload.
-- [ ] **6. Idempotency keys** — accept `Idempotency-Key` on completions and
+- [x] **6. Idempotency keys** — accept `Idempotency-Key` on completions and
       messages and replay the stored response for the same tenant + key + request
       hash, preventing double billing and duplicate traces on client retries.
       Define and document streaming behavior (bounded buffer replay or an explicit
       rejection). Acceptance: a retried request returns the same body and does not
       double-count usage; the same key with a different body returns `409`; expired
       keys fall through to normal processing.
+      **Implemented (2026-12-16):** Redis-backed non-streaming replay for
+      `/api/v1/chat/completions` and `/api/v1/messages` (and `/v1/messages` alias)
+      via `IdempotencyMiddleware` (`Idempotency-Key`, `X-EchoGate-Idempotency-Replay: true`
+      on replay). Same key + different body => `409`; in-progress duplicate => `409`.
+      Streaming + idempotency key => explicit `400` (no buffered replay yet).
+      Fail-open when Redis unavailable (request proceeds, no idempotency guarantee).
 
 ---
 
@@ -200,13 +217,11 @@ reuses the existing auth, quota, metering, RLS, and observability layers.
       singleton); **fail closed with no silent env fallback**; credential-scoped
       breakers; platform quota skipped but metering kept (`billed=false`); cache key
       unchanged (already tenant-scoped). Security review required before slice 1.
-      Residual follow-ups (tracked here, not in ADR 0005):
-      - [ ] **Security review before production enablement** — threat model and
-            residual risks are in ADR 0005 §Known limitations; the review itself
-            has not happened. Do not enable BYOK for customer traffic until it closes.
-      - [ ] **KEK rotation / rewrap tooling** — `key_version` is written from day
-            one, but there is no rewrap job (ADR 0005 §Known limitations). Per-credential
-            DEKs and HSM/KMS abstraction remain the documented upgrade path.
+      Residual follow-ups (tracked here, not in ADR 0005): - [ ] **Security review before production enablement** — threat model and
+      residual risks are in ADR 0005 §Known limitations; the review itself
+      has not happened. Do not enable BYOK for customer traffic until it closes. - [ ] **KEK rotation / rewrap tooling** — `key_version` is written from day
+      one, but there is no rewrap job (ADR 0005 §Known limitations). Per-credential
+      DEKs and HSM/KMS abstraction remain the documented upgrade path.
 - [ ] **3. Per-tenant model allowlists and plan gating** — resolve an effective
       model set per tenant/key, enforce it in `/chat/completions`, `/messages`, and
       `/v1/models`, and return `403` with the allowed set on violation. Acceptance:

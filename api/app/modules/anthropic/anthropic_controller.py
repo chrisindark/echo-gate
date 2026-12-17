@@ -44,9 +44,11 @@ async def _handle_messages_request(
     http_response: Response,
     llm_router_service: LlmRouterService,
     x_api_key: str | None = None,
+    idempotency_key: str | None = None,
 ):
     apply_prompt_optimization_header(request, http_request)
     apply_request_directives(request, http_request.headers)
+    _ = idempotency_key  # surfaced in OpenAPI; enforced by IdempotencyMiddleware
     chat_req = normalize_anthropic_to_chat_request(request)
     chat_req.tenant_id = getattr(http_request.state, "tenant_id", None)
     chat_req.user_id = getattr(http_request.state, "user_id", None)
@@ -133,6 +135,7 @@ async def create_message(
     http_request: Request,
     http_response: Response,
     x_api_key: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     llm_router_service: LlmRouterService = Depends(get_llm_router_service),
 ):
     """Anthropic Messages API endpoint."""
@@ -142,6 +145,7 @@ async def create_message(
         http_response,
         llm_router_service,
         x_api_key=x_api_key,
+        idempotency_key=idempotency_key,
     )
 
 
@@ -156,6 +160,7 @@ async def create_message_v1_alias(
     http_request: Request,
     http_response: Response,
     x_api_key: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     llm_router_service: LlmRouterService = Depends(get_llm_router_service),
 ):
     """Compatibility alias for SDKs using root base URLs."""
@@ -165,4 +170,5 @@ async def create_message_v1_alias(
         http_response,
         llm_router_service,
         x_api_key=x_api_key,
+        idempotency_key=idempotency_key,
     )

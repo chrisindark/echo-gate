@@ -36,6 +36,7 @@ class EchoGateHeaders:
 
     API_KEY = "X-API-Key"
     ADMIN_KEY = "X-Admin-Key"
+    IDEMPOTENCY_KEY = "Idempotency-Key"
     CORRELATION_ID = "X-Correlation-ID"
     REQUEST_ID = "X-Request-ID"
     GATEWAY_DEGRADATION = "X-Gateway-Degradation"
@@ -70,6 +71,7 @@ class EchoGateHeaders:
     GUARDRAILS = "X-EchoGate-Guardrails"
     GUARDRAILS_INSTRUCTION = "X-EchoGate-Guardrails-Instruction"
     GUARDRAIL_STATUS = "X-EchoGate-Guardrail-Status"
+    IDEMPOTENCY_REPLAY = "X-EchoGate-Idempotency-Replay"
 
     EXPOSED_CORS_HEADERS = (
         CACHE,
@@ -101,6 +103,7 @@ class EchoGateHeaders:
         GUARDRAILS,
         GUARDRAILS_INSTRUCTION,
         GUARDRAIL_STATUS,
+        IDEMPOTENCY_REPLAY,
     )
 
 
