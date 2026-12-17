@@ -7,9 +7,9 @@ operator's account. The design, threat model, and residual risks are recorded in
 
 ## Status
 
-All seven delivery slices are implemented. **A security review is still required
-before enabling this in production** — the ADR's host-compromise and log-leak
-limitations are real, not hypothetical.
+All seven delivery slices are implemented. **Security review complete**
+(`docs/security/byok-security-review.md`, signed off 2026-12-17) — the ADR's
+host-compromise and log-leak limitations are real, not hypothetical.
 
 ## Enabling
 
