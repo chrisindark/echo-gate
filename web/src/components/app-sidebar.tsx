@@ -124,6 +124,11 @@ export function AppSidebar() {
             path: '/admin/policies',
             icon: ShieldCheck,
           },
+          {
+            name: 'Keys',
+            path: '/admin/keys',
+            icon: Key,
+          },
         ]
       : []),
     { name: 'Settings', path: '/settings', icon: Settings },

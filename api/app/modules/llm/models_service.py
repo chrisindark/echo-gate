@@ -21,6 +21,9 @@ from app.modules.llm.models_schema import (
     ModelListResponse,
     ModelTargetInfo,
 )
+from app.modules.tenant_policy.tenant_model_allowlist_service import (
+    tenant_model_allowlist_service,
+)
 
 ALIAS_OWNER = "echo-gate"
 
@@ -61,6 +64,7 @@ class ModelCatalogService:
         byok_service=None,
     ) -> None:
         self.registry = registry or model_registry
+        self.tenant_id = tenant_id
         # Test doubles and lightweight deployments may implement the original
         # no-argument signature; only pass tenant state when it is supported.
         accepts_tenant = (
@@ -83,7 +87,37 @@ class ModelCatalogService:
         entries = self._alias_entries() + self._model_entries()
         if include_unavailable:
             return entries
-        return [entry for entry in entries if entry.visible]
+        entries = [entry for entry in entries if entry.visible]
+
+        # Filter by the caller's tenant allowlist: a model/alias is listed only
+        # when at least one of its targets is in the tenant's effective set.
+        if self.tenant_id:
+            effective = tenant_model_allowlist_service.get_effective_model_set(
+                self.tenant_id
+            )
+            allowed = effective.allowed_models
+            filtered: list[CatalogEntry] = []
+            for entry in entries:
+                usable = False
+                if entry.targets:
+                    # Alias: usable when any target is allowed + enabled.
+                    usable = any(
+                        t.model in allowed.get(t.service.strip().lower(), set())
+                        and t.enabled
+                        for t in entry.targets
+                    )
+                else:
+                    # Concrete model: allowed when it appears under any of its
+                    # hosting providers in the tenant's effective set.
+                    for svc in entry.providers:
+                        if entry.id in allowed.get(svc.strip().lower(), set()):
+                            usable = True
+                            break
+                if usable:
+                    filtered.append(entry)
+            entries = filtered
+
+        return entries
 
     def openai_response(
         self, *, include_unavailable: bool = False

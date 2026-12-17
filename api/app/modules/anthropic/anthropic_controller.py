@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.core.completion_headers import (
@@ -31,9 +31,63 @@ from app.modules.anthropic.anthropic_schema import (
 )
 from app.modules.chat.chat_schema import apply_request_directives
 from app.modules.llm.llm_router_service import LlmRouterService
+from app.modules.tenant_policy.tenant_model_allowlist_service import (
+    tenant_model_allowlist_service,
+)
 from app.modules.tenant_policy.tenant_policy_service import TenantPolicyService
 
 logger = logging.getLogger(__name__)
+
+
+def enforce_model_allowlist(http_request: Request, chat_req) -> None:
+    """Reject requests for models outside the tenant's effective allowlist.
+
+    Returns ``403`` with the allowed set so clients can see which models remain
+    usable. Anonymous callers (no tenant) are not restricted here.
+    """
+    tenant_id = getattr(http_request.state, "tenant_id", None)
+    if not tenant_id:
+        return
+
+    model = chat_req.model
+    service = chat_req.service_name
+
+    from app.modules.llm.model_registry import model_registry
+
+    if model_registry.is_alias(model):
+        targets = model_registry.get_alias_targets(model)
+        if not targets:
+            return
+        if not service:
+            service = targets[0].service
+        allowed = any(
+            tenant_model_allowlist_service.is_model_allowed(
+                tenant_id, t.service, t.model
+            )
+            and model_registry.is_model_enabled(t.service, t.model)
+            for t in targets
+        )
+        if allowed:
+            return
+    else:
+        if not service:
+            service = model_registry.get_service_for_model(model) or "ollama"
+        if tenant_model_allowlist_service.is_model_allowed(tenant_id, service, model):
+            return
+
+    effective = tenant_model_allowlist_service.get_effective_model_set(tenant_id)
+    allowed_for_service = sorted(
+        effective.allowed_models.get(service.strip().lower(), [])
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "message": f"Model '{model}' is not allowed for tenant '{tenant_id}'.",
+            "error_code": "model_not_allowed",
+            "allowed_models": allowed_for_service,
+        },
+    )
+
 
 anthropic_router = APIRouter(tags=["Anthropic Messages"])
 
@@ -56,6 +110,7 @@ async def _handle_messages_request(
     if isinstance(policy_svc, TenantPolicyService):
         await asyncio.to_thread(policy_svc.resolve_and_apply_once, chat_req)
     enforce_anonymous_provider_access(http_request, chat_req)
+    enforce_model_allowlist(http_request, chat_req)
     api_key = x_api_key or getattr(http_request.state, "api_key", None)
     timeout_budget_ms = parse_timeout_budget(http_request)
 
