@@ -37,6 +37,7 @@ run_test_results.csv
 .codex/
 .cursor/
 .kiro/
+.kilo/
 .mcp.json
 opencode.jsonc
 .github/copilot-instructions.md

@@ -19,21 +19,21 @@ providers, UI). This review covers code paths present on `staging` at commit
 
 ## Controls verified
 
-| Control | Evidence |
-|---|---|
-| KEK required when BYOK enabled | `crypto.validate_kek()` fails startup when `BYOK_ENABLED=true` and `BYOK_MASTER_KEY` is empty; wired in `DependencyContainer.initialize()`. |
-| Envelope encryption + AAD binding | AES-256-GCM (`cryptography`) with per-row nonce; AAD = `tenant_id:provider:row_id`; wrong tenant/provider/row/KEK fails decryption. |
-| Ciphertext-only at rest | `provider_credentials` stores `ciphertext`, `nonce`, `key_version`, `fingerprint`, `key_suffix`; no plaintext column. |
-| Tenant isolation / RLS | Table has real RLS policy bound to `app.current_tenant` / `app.rls_system`; migration grants app role CRUD; user routes resolve tenant from verified Supabase JWT (`UserAuthGuard` -> `set_request_rls_context`). |
-| Fail-closed credential resolution | Missing credential => `None` (platform env allowed). Present but revoked/missing-active/decrypt-failed => `ProviderCredentialError` mapped to 403 `byok_credential_unavailable`; router never falls back to env. |
-| No singleton mutation | Providers accept per-call `provider_api_key`; router passes resolved secret only for the call; Gemini creates per-call client for BYOK key. |
-| Credential/provider binding | Router filters fallback candidates to credential provider; mismatch returns 400 `byok_provider_mismatch`. |
-| Credential-scoped breaker | Breaker key includes `byok:<credential_id>`; platform breaker remains independent. |
-| Quota/metering semantics | `LlmQuotaGuard` skips platform quota only when active BYOK exists for tenant/provider; usage logs record `billed=false`, `upstream=tenant`, `credential_id`, `key_suffix` (no secret). |
-| Metadata-only API/UI | Create/list responses use `ProviderCredentialResponse` (no secret/ciphertext/nonce). UI discards pasted key after submit; never stores secrets in browser storage. |
-| Secret redaction in events/logs | Event sanitizer drops credential-shaped keys recursively; BYOK events carry metadata only. Provider error extraction redacts echoed secrets; provider HTTP error logs redact response text where secret is available. |
-| Duplicate/conflict handling | Same secret per tenant/provider rejected (fingerprint check). Label collision (`uq_provider_credentials_scope`) mapped to 409 conflict. |
-| Revocation | Revoke is tenant-scoped, idempotent for inactive rows, sets `revoked_at`; resolution requires active row. No plaintext cache. |
+| Control                           | Evidence                                                                                                                                                                                                              |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| KEK required when BYOK enabled    | `crypto.validate_kek()` fails startup when `BYOK_ENABLED=true` and `BYOK_MASTER_KEY` is empty; wired in `DependencyContainer.initialize()`.                                                                           |
+| Envelope encryption + AAD binding | AES-256-GCM (`cryptography`) with per-row nonce; AAD = `tenant_id:provider:row_id`; wrong tenant/provider/row/KEK fails decryption.                                                                                   |
+| Ciphertext-only at rest           | `provider_credentials` stores `ciphertext`, `nonce`, `key_version`, `fingerprint`, `key_suffix`; no plaintext column.                                                                                                 |
+| Tenant isolation / RLS            | Table has real RLS policy bound to `app.current_tenant` / `app.rls_system`; migration grants app role CRUD; user routes resolve tenant from verified Supabase JWT (`UserAuthGuard` -> `set_request_rls_context`).     |
+| Fail-closed credential resolution | Missing credential => `None` (platform env allowed). Present but revoked/missing-active/decrypt-failed => `ProviderCredentialError` mapped to 403 `byok_credential_unavailable`; router never falls back to env.      |
+| No singleton mutation             | Providers accept per-call `provider_api_key`; router passes resolved secret only for the call; Gemini creates per-call client for BYOK key.                                                                           |
+| Credential/provider binding       | Router filters fallback candidates to credential provider; mismatch returns 400 `byok_provider_mismatch`.                                                                                                             |
+| Credential-scoped breaker         | Breaker key includes `byok:<credential_id>`; platform breaker remains independent.                                                                                                                                    |
+| Quota/metering semantics          | `LlmQuotaGuard` skips platform quota only when active BYOK exists for tenant/provider; usage logs record `billed=false`, `upstream=tenant`, `credential_id`, `key_suffix` (no secret).                                |
+| Metadata-only API/UI              | Create/list responses use `ProviderCredentialResponse` (no secret/ciphertext/nonce). UI discards pasted key after submit; never stores secrets in browser storage.                                                    |
+| Secret redaction in events/logs   | Event sanitizer drops credential-shaped keys recursively; BYOK events carry metadata only. Provider error extraction redacts echoed secrets; provider HTTP error logs redact response text where secret is available. |
+| Duplicate/conflict handling       | Same secret per tenant/provider rejected (fingerprint check). Label collision (`uq_provider_credentials_scope`) mapped to 409 conflict.                                                                               |
+| Revocation                        | Revoke is tenant-scoped, idempotent for inactive rows, sets `revoked_at`; resolution requires active row. No plaintext cache.                                                                                         |
 
 ## Tests reviewed / present
 
@@ -70,6 +70,13 @@ providers, UI). This review covers code paths present on `staging` at commit
 - [x] Tenant RLS verified for `provider_credentials`.
 - [x] No plaintext secret in API responses, events, cache keys, or logs.
 - [x] Revocation tested.
+      <<<<<<< HEAD
 - [x] Independent security review sign-off by deployment owner (required before
       customer traffic) — this document is the sign-off.
+      \=======
+- [ ] Independent security review sign-off by deployment owner (required before
+      customer traffic).
+
+> > > > > > > 2e946ec8cb3c826241bf16d95e3622945fba30bc
+
 - [ ] KEK rotation/rewrap runbook and tooling (follow-up).
