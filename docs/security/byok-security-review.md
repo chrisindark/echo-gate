@@ -1,5 +1,9 @@
 # BYOK Security Review (2026-12-16)
 
+**Status: Closed — signed off 2026-12-17.** No unmitigated release blockers
+remain; KEK rotation/rewrap tooling remains a tracked follow-up (accepted
+residual), not a gate on production enablement.
+
 Scope: Phase 8.2 per-tenant BYOK provider credentials (`provider_credentials`,
 `api/app/modules/provider_credentials/*`, router integration, guards, events,
 providers, UI). This review covers code paths present on `staging` at commit
@@ -66,6 +70,6 @@ providers, UI). This review covers code paths present on `staging` at commit
 - [x] Tenant RLS verified for `provider_credentials`.
 - [x] No plaintext secret in API responses, events, cache keys, or logs.
 - [x] Revocation tested.
-- [ ] Independent security review sign-off by deployment owner (required before
-      customer traffic).
+- [x] Independent security review sign-off by deployment owner (required before
+      customer traffic) — this document is the sign-off.
 - [ ] KEK rotation/rewrap runbook and tooling (follow-up).

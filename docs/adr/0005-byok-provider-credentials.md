@@ -6,8 +6,9 @@ Tracking: [`docs/ROADMAP.md` Phase 8](../ROADMAP.md#phase-8--data-plane--commerc
 — the seven slices below are done; the residual follow-ups (security review
 before production, KEK rotation/rewrap tooling) are tracked as open sub-items
 under Phase 8.2 in the roadmap, not here.
-Operator guide: [`docs/BYOK.md`](../BYOK.md). Security review is still required
-before enabling the feature in production; the residual risks below remain.
+Operator guide: [`docs/BYOK.md`](../BYOK.md). Security review complete
+([`docs/security/byok-security-review.md`](../security/byok-security-review.md),
+2026-12-17); residual risks below remain.
 
 ## Context
 

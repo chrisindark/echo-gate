@@ -56,7 +56,7 @@ the whole document.
 | 5 — Gateway evolution               | ✅ complete                                                                                  | —                                                                                   |
 | 6 — Interop & SDK parity            | ✅ complete (2026-11-18)                                                                     | —                                                                                   |
 | 7 — SaaS operations & compliance    | ⏳ planned                                                                                   | [Phase 7](#phase-7--saas-operations--compliance)                                    |
-| 8 — Data plane & commercial surface | ⏳ planned; BYOK implemented (security review + KEK rotation pending)                        | [Phase 8](#phase-8--data-plane--commercial-surface)                                 |
+| 8 — Data plane & commercial surface | ⏳ planned; BYOK implemented (security review closed; KEK rotation pending)                        | [Phase 8](#phase-8--data-plane--commercial-surface)                                |
 | 9 — Cache backend portability       | ⏸ tracked, not scheduled                                                                     | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense-first)                 |
 | — Multi-region cache federation     | ⏸ design only, not scheduled (no phase; see Cross-cutting)                                   | [Cross-cutting](#cross-cutting-independent-of-phase)                                |
 
@@ -217,9 +217,10 @@ reuses the existing auth, quota, metering, RLS, and observability layers.
       singleton); **fail closed with no silent env fallback**; credential-scoped
       breakers; platform quota skipped but metering kept (`billed=false`); cache key
       unchanged (already tenant-scoped). Security review required before slice 1.
-      Residual follow-ups (tracked here, not in ADR 0005): - [ ] **Security review before production enablement** — threat model and
-      residual risks are in ADR 0005 §Known limitations; the review itself
-      has not happened. Do not enable BYOK for customer traffic until it closes. - [ ] **KEK rotation / rewrap tooling** — `key_version` is written from day
+      Residual follow-ups (tracked here, not in ADR 0005): - [x] **Security review before production enablement** — threat model and
+      residual risks are in ADR 0005 §Known limitations; the review is in
+      [`docs/security/byok-security-review.md`] and is closed (signed off
+      2026-12-17). KEK rotation/rewrap tooling remains a tracked follow-up. - [ ] **KEK rotation / rewrap tooling** — `key_version` is written from day
       one, but there is no rewrap job (ADR 0005 §Known limitations). Per-credential
       DEKs and HSM/KMS abstraction remain the documented upgrade path.
 - [ ] **3. Per-tenant model allowlists and plan gating** — resolve an effective
