@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 from dataclasses import dataclass, field
 
+from app.core.pricing import get_model_price_info
 from app.modules.llm.llm_provider_service import LlmProviderService
 from app.modules.llm.model_registry import DynamicModelRegistry, model_registry
 from app.modules.llm.models_schema import (
@@ -39,6 +40,7 @@ class CatalogEntry:
     enabled: bool
     providers: tuple[str, ...]
     context_window: int
+    cost_known: bool = True
     targets: tuple[ModelTargetInfo, ...] = field(default_factory=tuple)
 
     @property
@@ -146,6 +148,11 @@ class ModelCatalogService:
             # The router walks the ranked targets, so the alias works if any of
             # them is both configured and enabled.
             usable = [t for t in target_info if t.available and t.enabled]
+            # An alias is "priced" when at least one of its targets has a known
+            # price; otherwise it lands in the unpriced analytics bucket.
+            alias_cost_known = any(
+                get_model_price_info(t.service, t.model)[2] for t in target_info
+            )
             entries.append(
                 CatalogEntry(
                     id=alias,
@@ -155,6 +162,7 @@ class ModelCatalogService:
                     enabled=True,
                     providers=tuple(t.service for t in target_info),
                     context_window=self.registry.get_context_window(alias),
+                    cost_known=alias_cost_known,
                     targets=target_info,
                 )
             )
@@ -194,6 +202,11 @@ class ModelCatalogService:
                 )
                 else services[0]
             )
+            # Price is resolved against the canonical service so a model hosted
+            # under two service names (gemini/google-genai, claude/anthropic)
+            # reports a single consistent cost_known flag.
+            price_owner = canonical_owner or services[0]
+            _, _, cost_known = get_model_price_info(price_owner, model)
             entries.append(
                 CatalogEntry(
                     id=model,
@@ -202,6 +215,7 @@ class ModelCatalogService:
                     enabled=any(enabled for _, _, enabled in hosts[model]),
                     providers=tuple(services),
                     context_window=self.registry.get_context_window(model),
+                    cost_known=cost_known,
                 )
             )
         return entries

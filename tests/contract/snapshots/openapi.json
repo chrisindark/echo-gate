@@ -7026,6 +7026,12 @@
             "title": "Context Window",
             "type": "integer"
           },
+          "cost_known": {
+            "default": true,
+            "description": "False when no price is defined for this model/provider in the pricing catalog; such models are billed at $0 and surfaced in an 'unpriced' analytics bucket rather than a known-cost bucket.",
+            "title": "Cost Known",
+            "type": "boolean"
+          },
           "created": {
             "default": 0,
             "description": "Unix timestamp. The model registry carries no release dates, so this is 0 ('unknown') rather than an invented date.",
