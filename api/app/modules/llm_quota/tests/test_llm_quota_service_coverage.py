@@ -42,7 +42,7 @@ async def test_llm_quota_service_init_and_applicable_limits(mock_redis, mock_ses
         r2,
     ]
 
-    rpm, tpm = await svc.get_applicable_limits(
+    rpm, tpm, _conc = await svc.get_applicable_limits(
         provider="openai", model="gpt-4o", user="user1", tenant_id="tenant1"
     )
     assert rpm == 50

@@ -227,6 +227,33 @@ class ChatCompletionRequest(BaseModel):
     _byok_credential: Any | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
+    def _validate_metadata_size(self) -> ChatCompletionRequest:
+        if self.metadata is None:
+            return self
+        if not isinstance(self.metadata, dict):
+            raise ValueError("metadata must be an object")
+        if len(self.metadata) > 16:
+            raise ValueError("metadata may contain at most 16 keys")
+        for key, value in self.metadata.items():
+            if not isinstance(key, str) or not key.strip():
+                raise ValueError("metadata keys must be non-empty strings")
+            if len(key) > 64:
+                raise ValueError("metadata keys must be <= 64 characters")
+            if not isinstance(value, (str, int, float, bool)) and value is not None:
+                raise ValueError(
+                    "metadata values must be string, number, boolean, or null"
+                )
+            if isinstance(value, str) and len(value) > 256:
+                raise ValueError("metadata string values must be <= 256 characters")
+        try:
+            serialized = json.dumps(self.metadata, sort_keys=True, ensure_ascii=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"metadata must be JSON-serializable: {exc}") from exc
+        if len(serialized.encode("utf-8")) > 4096:
+            raise ValueError("metadata exceeds the 4 KiB size limit")
+        return self
+
+    @model_validator(mode="after")
     def _validate_extra_body_size(self) -> ChatCompletionRequest:
         if self.extra_body is None:
             return self

@@ -41,6 +41,9 @@ from app.modules.chat.chat_controller import (
     cache_admin_router as chat_cache_admin_router,
 )
 from app.modules.provider_credentials.provider_credentials_controller import (
+    admin_api_v1_router as admin_provider_credentials_router,
+)
+from app.modules.provider_credentials.provider_credentials_controller import (
     user_api_v1_router as user_provider_credentials_router,
 )
 from app.modules.retention.retention_controller import api_v1_router as retention_router
@@ -248,6 +251,7 @@ _include("cache_admin", cache_admin_router)
 _include("admin", admin_audit_router)
 _include("admin", retention_router)
 _include("admin", tenant_models_router)
+_include("admin", admin_provider_credentials_router)
 
 # Extension seam: cloud-only surfaces (e.g. /api/v1/billing/*) register here,
 # and only when the ee overlay has flipped the feature registry. The OSS

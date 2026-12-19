@@ -1660,6 +1660,54 @@
         "title": "BaseAPIResponse[GatewayRequestLogsPaginatedResponse]",
         "type": "object"
       },
+      "BaseAPIResponse_KEKRewrapResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KEKRewrapResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[KEKRewrapResponse]",
+        "type": "object"
+      },
       "BaseAPIResponse_LatencyMetricsResponse_": {
         "properties": {
           "error_code": {
@@ -4977,6 +5025,18 @@
             ],
             "title": "Latency Ms"
           },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          },
           "model": {
             "anyOf": [
               {
@@ -5024,6 +5084,17 @@
           "query_text": {
             "title": "Query Text",
             "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
           },
           "rerank_score": {
             "anyOf": [
@@ -5094,6 +5165,17 @@
               }
             ],
             "title": "Tenant Id"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
           },
           "user_id": {
             "anyOf": [
@@ -5287,6 +5369,18 @@
             ],
             "title": "Llm Relevance Score"
           },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          },
           "model": {
             "anyOf": [
               {
@@ -5334,6 +5428,17 @@
           "query_text": {
             "title": "Query Text",
             "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
           },
           "rerank_score": {
             "anyOf": [
@@ -5404,6 +5509,17 @@
               }
             ],
             "title": "Tenant Id"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
           },
           "updated_at": {
             "format": "date-time",
@@ -5675,6 +5791,48 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "KEKRewrapRequest": {
+        "properties": {
+          "to_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "KEK version to rewrap to (defaults to active)",
+            "title": "To Version"
+          }
+        },
+        "title": "KEKRewrapRequest",
+        "type": "object"
+      },
+      "KEKRewrapResponse": {
+        "properties": {
+          "rewrapped": {
+            "title": "Rewrapped",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "to_version": {
+            "title": "To Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rewrapped",
+          "skipped",
+          "to_version"
+        ],
+        "title": "KEKRewrapResponse",
         "type": "object"
       },
       "KpiSummaryResponse": {
@@ -6192,6 +6350,18 @@
             "title": "Is Active",
             "type": "boolean"
           },
+          "max_concurrency": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Concurrency"
+          },
           "max_rpm": {
             "anyOf": [
               {
@@ -6314,6 +6484,17 @@
             "title": "Is Active",
             "type": "boolean"
           },
+          "max_concurrency": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Concurrency"
+          },
           "max_rpm": {
             "anyOf": [
               {
@@ -6408,6 +6589,18 @@
               }
             ],
             "title": "Is Active"
+          },
+          "max_concurrency": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Concurrency"
           },
           "max_rpm": {
             "anyOf": [
@@ -6588,6 +6781,18 @@
             ],
             "title": "Max Tokens"
           },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          },
           "model": {
             "title": "Model",
             "type": "string"
@@ -6618,6 +6823,17 @@
             "default": 0,
             "title": "Prompt Tokens",
             "type": "integer"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
           },
           "service_name": {
             "title": "Service Name",
@@ -6671,6 +6887,17 @@
             "default": 0,
             "title": "Total Tokens",
             "type": "integer"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
           },
           "upstream_cache_creation_input_tokens": {
             "default": 0,
@@ -6819,6 +7046,18 @@
             ],
             "title": "Max Tokens"
           },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          },
           "model": {
             "title": "Model",
             "type": "string"
@@ -6849,6 +7088,17 @@
             "default": 0,
             "title": "Prompt Tokens",
             "type": "integer"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
           },
           "service_name": {
             "title": "Service Name",
@@ -6902,6 +7152,17 @@
             "default": 0,
             "title": "Total Tokens",
             "type": "integer"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
           },
           "updated_at": {
             "format": "date-time",
@@ -10485,6 +10746,71 @@
         ]
       }
     },
+    "/api/v1/admin/provider-credentials/kek/rewrap": {
+      "post": {
+        "description": "Re-encrypt every active credential with a (possibly new) KEK version.\n\nRequires ``BYOK_MASTER_KEY_V{to_version}`` (or ``BYOK_MASTER_KEY`` for v1)\nto be configured. Credentials already at the target version are skipped.\nCredentials that cannot be decrypted with any configured KEK are skipped\nand counted in ``skipped``.",
+        "operationId": "rewrap_kek_api_v1_admin_provider_credentials_kek_rewrap_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KEKRewrapRequest",
+                "default": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_KEKRewrapResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Re-encrypt all active BYOK credentials with the active KEK",
+        "tags": [
+          "Provider Credentials (Admin)"
+        ]
+      }
+    },
     "/api/v1/admin/retention/sweep": {
       "post": {
         "description": "Run the retention sweep now (also runs on Celery beat schedule).",
@@ -12931,6 +13257,24 @@
                 }
               ],
               "title": "Has Error"
+            }
+          },
+          {
+            "description": "Filter by correlation/request ID",
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by correlation/request ID",
+              "title": "Request Id"
             }
           },
           {

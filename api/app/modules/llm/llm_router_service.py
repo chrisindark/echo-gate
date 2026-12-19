@@ -53,7 +53,7 @@ from app.core.events import (
     emit_cache_miss,
     emit_provider_failure,
 )
-from app.core.logger import log_latency
+from app.core.logger import correlation_id_ctx_var, log_latency
 from app.core.prompt_identity import (
     PROMPT_MODEL_PREFIX,
     PROMPT_SEGMENT_SEPARATOR,
@@ -82,6 +82,7 @@ from app.core.telemetry import (
     SPAN_GENERATE_COMPLETION,
     SPAN_GENERATE_STREAM,
     SPAN_PROVIDER_CALL,
+    correlation_trace_id,
     trace_span,
 )
 
@@ -503,6 +504,26 @@ class LlmRouterService:
 
         candidates = self._filter_byok_candidates(candidates, credential)
 
+        # Resolve per-tenant concurrency cap from quota rules so no single
+        # tenant can exhaust the global/provider bulkheads. Cached for 15s so
+        # the guard's earlier check_quota call warms it.
+        _max_rpm, _max_tpm, tenant_max_concurrency = (None, None, None)
+        if self.llm_quota_service is not None:
+            try:
+                (
+                    _max_rpm,
+                    _max_tpm,
+                    tenant_max_concurrency,
+                ) = await self.llm_quota_service.get_applicable_limits(
+                    provider=service_name,
+                    model=request.model,
+                    user=request.user_id,
+                    tenant_id=request.tenant_id,
+                )
+            except Exception:
+                # Fail open: if the DB is unreachable, no tenant concurrency cap.
+                tenant_max_concurrency = None
+
         last_exception: BaseException | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -541,6 +562,8 @@ class LlmRouterService:
                 async with bulkhead_manager.acquire(
                     candidate.service,
                     timeout=getattr(config, "BULKHEAD_ACQUIRE_TIMEOUT_SECONDS", 0.0),
+                    tenant_id=request.tenant_id,
+                    max_concurrency=tenant_max_concurrency,
                 ):
                     resp = await execute_with_retry(
                         attempt_call,
@@ -763,6 +786,26 @@ class LlmRouterService:
 
         candidates = self._filter_byok_candidates(candidates, credential)
 
+        # Resolve per-tenant concurrency cap from quota rules so no single
+        # tenant can exhaust the global/provider bulkheads. Cached for 15s so
+        # the guard's earlier check_quota call warms it.
+        _max_rpm, _max_tpm, tenant_max_concurrency = (None, None, None)
+        if self.llm_quota_service is not None:
+            try:
+                (
+                    _max_rpm,
+                    _max_tpm,
+                    tenant_max_concurrency,
+                ) = await self.llm_quota_service.get_applicable_limits(
+                    provider=service_name,
+                    model=request.model,
+                    user=request.user_id,
+                    tenant_id=request.tenant_id,
+                )
+            except Exception:
+                # Fail open: if the DB is unreachable, no tenant concurrency cap.
+                tenant_max_concurrency = None
+
         last_exception: BaseException | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -796,6 +839,8 @@ class LlmRouterService:
                 async with bulkhead_manager.acquire(
                     candidate.service,
                     timeout=getattr(config, "BULKHEAD_ACQUIRE_TIMEOUT_SECONDS", 0.0),
+                    tenant_id=request.tenant_id,
+                    max_concurrency=tenant_max_concurrency,
                 ):
                     candidate_req = clean_req(request, model=candidate.model)
                     actual_service = candidate.service
@@ -2908,6 +2953,14 @@ class LlmRouterService:
             elif not is_success:
                 finish_reason = "error"
 
+            # Attribution: correlation/request id, OpenTelemetry trace id, and
+            # bounded caller-supplied tags (customer id, feature, env).
+            _cid = correlation_id_ctx_var.get() or None
+            _trace_id = (
+                format(correlation_trace_id(_cid), "032x")
+                if _cid and _cid != "-"
+                else None
+            )
             log_data = LlmUsageLogCreate(
                 service_name=service_name,
                 model=effective_model,
@@ -2944,6 +2997,9 @@ class LlmRouterService:
                     if byok_credential is not None
                     else None
                 ),
+                request_id=_cid,
+                trace_id=_trace_id,
+                metadata=request.metadata,
             )
 
             await asyncio.to_thread(
@@ -3103,6 +3159,14 @@ class LlmRouterService:
             if rerank_score is None:
                 rerank_score = cache_info.get("top_1_rerank_score")
 
+            # Attribution: correlation/request id, OpenTelemetry trace id, and
+            # bounded caller-supplied tags (customer id, feature, env).
+            _cid = correlation_id_ctx_var.get() or None
+            _trace_id = (
+                format(correlation_trace_id(_cid), "032x")
+                if _cid and _cid != "-"
+                else None
+            )
             log_data = GatewayRequestLogCreate(
                 query_text=prompt_text,
                 response_text=output_text,
@@ -3128,6 +3192,9 @@ class LlmRouterService:
                 conversation_id=request.conversation_id,
                 error_message=error_message,
                 evaluation_status=eval_status,
+                request_id=_cid,
+                trace_id=_trace_id,
+                metadata=request.metadata,
             )
             row = await asyncio.to_thread(
                 self.gateway_requests_service.log_request, log_data

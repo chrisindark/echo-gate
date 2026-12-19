@@ -52,6 +52,40 @@ class TestBulkhead(unittest.IsolatedAsyncioTestCase):
             self.assertIsNot(second, first)
             self.assertEqual(manager._global_limit, 9)
 
+    async def test_tenant_concurrency_limit_sheds_load(self):
+        manager = BulkheadManager(
+            global_max_concurrency=10, provider_max_concurrency=10
+        )
+        # Tenant cap of 1: first request acquires, second is shed with 429
+        async with manager.acquire("openai", tenant_id="tenant-a", max_concurrency=1):
+            self.assertEqual(manager.active_tenant_count("tenant-a"), 1)
+            with self.assertRaises(BulkheadLimitExceededException) as ctx:
+                async with manager.acquire(
+                    "groq", tenant_id="tenant-a", max_concurrency=1
+                ):
+                    pass
+            self.assertEqual(ctx.exception.status_code, 429)
+            self.assertIn("tenant-a", ctx.exception.detail)
+        # Released after exit
+        self.assertEqual(manager.active_tenant_count("tenant-a"), 0)
+
+    async def test_tenant_concurrency_isolation(self):
+        manager = BulkheadManager(
+            global_max_concurrency=10, provider_max_concurrency=10
+        )
+        # Tenant-a at cap, tenant-b can still acquire
+        async with manager.acquire("openai", tenant_id="tenant-a", max_concurrency=1):
+            async with manager.acquire("groq", tenant_id="tenant-b", max_concurrency=1):
+                self.assertEqual(manager.active_tenant_count("tenant-a"), 1)
+                self.assertEqual(manager.active_tenant_count("tenant-b"), 1)
+
+    async def test_tenant_without_cap_not_tracked(self):
+        manager = BulkheadManager(
+            global_max_concurrency=10, provider_max_concurrency=10
+        )
+        async with manager.acquire("openai"):
+            self.assertEqual(manager.active_tenant_count("tenant-a"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

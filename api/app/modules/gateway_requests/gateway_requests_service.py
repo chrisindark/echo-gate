@@ -75,7 +75,7 @@ class GatewayRequestsService:
 
     def log_request(self, log_data: GatewayRequestLogCreate) -> GatewayRequestLog:
         """Create a new gateway request log."""
-        request_log = GatewayRequestLog(**log_data.model_dump())
+        request_log = GatewayRequestLog(**log_data.model_dump(by_alias=False))
         with self._get_session() as s:
             try:
                 s.add(request_log)
@@ -121,6 +121,7 @@ class GatewayRequestsService:
         evaluation_status: str | None = None,
         is_false_positive: bool | None = None,
         has_error: bool | None = None,
+        request_id: str | None = None,
         start_time: datetime | None = None,
         end_time: datetime | None = None,
     ) -> tuple[list[GatewayRequestLog], int]:
@@ -141,6 +142,8 @@ class GatewayRequestsService:
                     query = query.filter(GatewayRequestLog.provider == provider)
                 if model:
                     query = query.filter(GatewayRequestLog.model == model)
+                if request_id:
+                    query = query.filter(GatewayRequestLog.request_id == request_id)
                 if evaluation_status:
                     query = query.filter(
                         GatewayRequestLog.evaluation_status == evaluation_status

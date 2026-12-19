@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LlmUsageLogBase(BaseModel):
@@ -32,6 +32,19 @@ class LlmUsageLogBase(BaseModel):
     temperature: float | None = None
     max_tokens: int | None = None
     extra_metadata: dict | None = None
+    # Attribution: correlation/request id, OpenTelemetry trace id, and bounded
+    # caller-supplied metadata (customer id, feature, environment).
+    request_id: str | None = None
+    trace_id: str | None = None
+    metadata_: dict | None = Field(
+        default=None,
+        validation_alias="metadata",
+        serialization_alias="metadata",
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True, populate_by_name=True, serialize_by_alias=True
+    )
 
 
 class LlmUsageLogCreate(LlmUsageLogBase):
@@ -58,5 +71,3 @@ class LlmUsageLogResponse(LlmUsageLogBase):
     id: int
     created_at: datetime
     updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)

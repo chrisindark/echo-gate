@@ -60,7 +60,7 @@ def _service(
     service = LlmQuotaService(redis_service=redis, session_factory=object())
 
     async def limits(*args, **kwargs):
-        return max_rpm, max_tpm
+        return max_rpm, max_tpm, None
 
     service.get_applicable_limits = limits  # type: ignore[method-assign]
     return service

@@ -124,7 +124,7 @@ class TestLlmQuotaRuleServiceUnit(unittest.TestCase):
             self.admin,
         )
 
-        max_rpm, max_tpm = self.service.preview_effective_limits(
+        max_rpm, max_tpm, _conc = self.service.preview_effective_limits(
             admin=self.admin,
             tenant_id="tenant-1",
             provider="openai",
