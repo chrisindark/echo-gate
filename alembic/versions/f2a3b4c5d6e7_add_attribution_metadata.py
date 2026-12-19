@@ -44,38 +44,62 @@ def upgrade() -> None:
     # gateway_requests
     op.add_column(
         "gateway_requests",
-        sa.Column("request_id", sa.String(length=64), nullable=True, index=True),
+        sa.Column("request_id", sa.String(length=64), nullable=True),
     )
     op.add_column(
         "gateway_requests",
-        sa.Column("trace_id", sa.String(length=64), nullable=True, index=True),
+        sa.Column("trace_id", sa.String(length=64), nullable=True),
     )
     op.add_column(
         "gateway_requests",
         sa.Column("metadata", sa.JSON(), nullable=True),
+    )
+    op.create_index(
+        op.f("ix_gateway_requests_request_id"),
+        "gateway_requests",
+        ["request_id"],
+    )
+    op.create_index(
+        op.f("ix_gateway_requests_trace_id"),
+        "gateway_requests",
+        ["trace_id"],
     )
     _grant("gateway_requests")
 
     # llm_usage_logs
     op.add_column(
         "llm_usage_logs",
-        sa.Column("request_id", sa.String(length=64), nullable=True, index=True),
+        sa.Column("request_id", sa.String(length=64), nullable=True),
     )
     op.add_column(
         "llm_usage_logs",
-        sa.Column("trace_id", sa.String(length=64), nullable=True, index=True),
+        sa.Column("trace_id", sa.String(length=64), nullable=True),
     )
     op.add_column(
         "llm_usage_logs",
         sa.Column("metadata", sa.JSON(), nullable=True),
     )
+    op.create_index(
+        op.f("ix_llm_usage_logs_request_id"),
+        "llm_usage_logs",
+        ["request_id"],
+    )
+    op.create_index(
+        op.f("ix_llm_usage_logs_trace_id"),
+        "llm_usage_logs",
+        ["trace_id"],
+    )
     _grant("llm_usage_logs")
 
 
 def downgrade() -> None:
-    op.drop_column("gateway_requests", "metadata")
-    op.drop_column("gateway_requests", "trace_id")
-    op.drop_column("gateway_requests", "request_id")
+    op.drop_index(op.f("ix_llm_usage_logs_trace_id"), table_name="llm_usage_logs")
+    op.drop_index(op.f("ix_llm_usage_logs_request_id"), table_name="llm_usage_logs")
     op.drop_column("llm_usage_logs", "metadata")
     op.drop_column("llm_usage_logs", "trace_id")
     op.drop_column("llm_usage_logs", "request_id")
+    op.drop_index(op.f("ix_gateway_requests_trace_id"), table_name="gateway_requests")
+    op.drop_index(op.f("ix_gateway_requests_request_id"), table_name="gateway_requests")
+    op.drop_column("gateway_requests", "metadata")
+    op.drop_column("gateway_requests", "trace_id")
+    op.drop_column("gateway_requests", "request_id")

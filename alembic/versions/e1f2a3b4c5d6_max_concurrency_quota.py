@@ -1,6 +1,6 @@
 """Add max_concurrency to llm_quota_rules for per-tenant fairness.
 
-Revision ID: a7b8c9d0e1f2_max_concurrency_quota
+Revision ID: e1f2a3b4c5d6
 Revises: d1e2f3a4b5c6
 Create Date: 2026-12-17
 
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "e1f2a3b4c5d6_max_concurrency_quota"
+revision: str = "e1f2a3b4c5d6"
 down_revision: str | None = "d1e2f3a4b5c6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

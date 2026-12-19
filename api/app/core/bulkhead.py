@@ -41,10 +41,10 @@ class BulkheadManager:
         self._global_limit: int | None = None
         self._provider_semaphores: dict[str, asyncio.Semaphore] = {}
         self._tenant_semaphores: dict[str, asyncio.Semaphore] = {}
+        self._tenant_limits: dict[str, int] = {}
         self._active_global: int = 0
         self._active_per_provider: dict[str, int] = {}
         self._active_per_tenant: dict[str, int] = {}
-        self._lock = asyncio.Lock()
 
     def _get_global_limit(self) -> int:
         if self._global_max is not None:
@@ -189,14 +189,26 @@ class BulkheadManager:
     def _get_tenant_semaphore(
         self, tenant_id: str, max_concurrency: int
     ) -> asyncio.Semaphore:
-        if tenant_id not in self._tenant_semaphores:
-            self._tenant_semaphores[tenant_id] = asyncio.Semaphore(max_concurrency)
-        return self._tenant_semaphores[tenant_id]
+        """Return a semaphore for ``tenant_id``, recreating it when the limit changes.
+
+        Recreate only when there is no in-flight work for the tenant, so a limit
+        change does not strand permits held by active requests.
+        """
+        existing = self._tenant_semaphores.get(tenant_id)
+        existing_limit = self._tenant_limits.get(tenant_id)
+        if existing is None or existing_limit != max_concurrency:
+            active = self._active_per_tenant.get(tenant_id, 0)
+            if existing is None or active == 0:
+                self._tenant_semaphores[tenant_id] = asyncio.Semaphore(max_concurrency)
+                self._tenant_limits[tenant_id] = max_concurrency
+                return self._tenant_semaphores[tenant_id]
+        return existing
 
     def reset(self) -> None:
         self._global_semaphore = None
         self._provider_semaphores.clear()
         self._tenant_semaphores.clear()
+        self._tenant_limits.clear()
         self._active_global = 0
         self._active_per_provider.clear()
         self._active_per_tenant.clear()

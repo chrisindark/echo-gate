@@ -36,7 +36,15 @@ class LlmUsageLogBase(BaseModel):
     # caller-supplied metadata (customer id, feature, environment).
     request_id: str | None = None
     trace_id: str | None = None
-    metadata_: dict | None = Field(default=None, alias="metadata")
+    metadata_: dict | None = Field(
+        default=None,
+        validation_alias="metadata",
+        serialization_alias="metadata",
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True, populate_by_name=True, serialize_by_alias=True
+    )
 
 
 class LlmUsageLogCreate(LlmUsageLogBase):
@@ -63,5 +71,3 @@ class LlmUsageLogResponse(LlmUsageLogBase):
     id: int
     created_at: datetime
     updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)

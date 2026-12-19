@@ -64,7 +64,15 @@ class GatewayRequestLogBase(BaseModel):
     # caller-supplied metadata (customer id, feature, environment).
     request_id: str | None = None
     trace_id: str | None = None
-    metadata_: dict[str, Any] | None = Field(default=None, alias="metadata")
+    metadata_: dict[str, Any] | None = Field(
+        default=None,
+        validation_alias="metadata",
+        serialization_alias="metadata",
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True, populate_by_name=True, serialize_by_alias=True
+    )
 
 
 class GatewayRequestLogCreate(GatewayRequestLogBase):
@@ -90,8 +98,6 @@ class GatewayRequestLogResponse(GatewayRequestLogBase):
     llm_entailment_score: float | None = None
     is_false_positive: bool | None = None
     error_message: str | None = None
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class GatewayRequestLogsPaginatedResponse(BaseModel):

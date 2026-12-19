@@ -75,7 +75,7 @@ class GatewayRequestsService:
 
     def log_request(self, log_data: GatewayRequestLogCreate) -> GatewayRequestLog:
         """Create a new gateway request log."""
-        request_log = GatewayRequestLog(**log_data.model_dump())
+        request_log = GatewayRequestLog(**log_data.model_dump(by_alias=False))
         with self._get_session() as s:
             try:
                 s.add(request_log)
