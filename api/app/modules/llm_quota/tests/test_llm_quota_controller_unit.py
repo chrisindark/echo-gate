@@ -122,7 +122,7 @@ def test_llm_quota_controller_effective_limits(mock_admin, mock_quota_service):
     app.dependency_overrides[get_llm_quota_rule_service] = lambda: mock_quota_service
 
     client = TestClient(app)
-    mock_quota_service.preview_effective_limits.return_value = (100, 50000)
+    mock_quota_service.preview_effective_limits.return_value = (100, 50000, 5)
 
     resp = client.get(
         "/api/v1/admin/llm-quota/effective?tenant_id=t1&provider=openai&model=gpt-4o&user=u1"
@@ -131,6 +131,7 @@ def test_llm_quota_controller_effective_limits(mock_admin, mock_quota_service):
     res = resp.json()["response"]
     assert res["max_rpm"] == 100
     assert res["max_tpm"] == 50000
+    assert res["max_concurrency"] == 5
     assert res["uses_defaults"] is False
 
     app.dependency_overrides.clear()

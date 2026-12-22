@@ -105,7 +105,7 @@ class LlmUsageService:
             return s.query(LlmUsageLog).filter(LlmUsageLog.id == log_id).first()
 
     def create_llm_usage_log(self, log_data: LlmUsageLogCreate) -> LlmUsageLog:
-        llm_usage_log = LlmUsageLog(**log_data.model_dump())
+        llm_usage_log = LlmUsageLog(**log_data.model_dump(by_alias=False))
         with self._get_session() as s:
             try:
                 s.add(llm_usage_log)

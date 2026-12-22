@@ -86,6 +86,9 @@ def get_gateway_request_logs(
     evaluation_status: str | None = Query(None),
     is_false_positive: bool | None = Query(None),
     has_error: bool | None = Query(None),
+    request_id: str | None = Query(
+        None, description="Filter by correlation/request ID"
+    ),
     time_range: str | None = Query(
         None,
         description="Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
@@ -121,6 +124,7 @@ def get_gateway_request_logs(
             evaluation_status=evaluation_status,
             is_false_positive=is_false_positive,
             has_error=has_error,
+            request_id=request_id,
             start_time=start_time,
             end_time=end_time,
         )

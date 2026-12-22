@@ -48,6 +48,14 @@ class GatewayRequestLog(Base):
     session_id = Column(String(100), index=True, nullable=True)
     conversation_id = Column(String(100), index=True, nullable=True)
 
+    # Attribution metadata: request_id (correlation ID) joins a trace to its
+    # gateway request, trace_id is the OpenTelemetry trace id, and metadata is
+    # a bounded caller-supplied attribution object (customer id, feature,
+    # environment). Never free-form prompt text.
+    request_id = Column(String(64), index=True, nullable=True)
+    trace_id = Column(String(64), index=True, nullable=True)
+    metadata_ = Column("metadata", JSON, nullable=True)
+
     # Evaluation Fields
     evaluation_status = Column(
         String(20), default="PENDING", index=True

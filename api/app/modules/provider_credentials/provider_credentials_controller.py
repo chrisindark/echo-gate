@@ -10,9 +10,17 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.dependencies import get_provider_credential_service
-from app.core.guards import UserSessionIdentity, user_auth_guard
+from app.core.guards import (
+    UserSessionIdentity,
+    require_admin_scope,
+    user_auth_guard,
+)
 from app.core.responses import BaseAPIResponse
+from app.modules.admin.admin_api_keys_service import AdminKeyIdentity
+from app.modules.provider_credentials.crypto import KEY_VERSION
 from app.modules.provider_credentials.provider_credentials_schema import (
+    KEKRewrapRequest,
+    KEKRewrapResponse,
     ProviderCredentialCreate,
     ProviderCredentialResponse,
 )
@@ -27,6 +35,12 @@ logger = logging.getLogger(__name__)
 user_api_v1_router = APIRouter(
     prefix="/api/v1/user/provider-credentials", tags=["Provider Credentials"]
 )
+
+# Admin surface: KEK rotation/rewrap requires an operator admin key.
+admin_api_v1_router = APIRouter(
+    prefix="/api/v1/admin/provider-credentials", tags=["Provider Credentials (Admin)"]
+)
+RequireByokAdmin = require_admin_scope("byok:admin")
 
 
 def _as_response(record: object) -> ProviderCredentialResponse:
@@ -104,3 +118,38 @@ def revoke_provider_credential(
             detail=f"Provider credential {credential_id} not found.",
         )
     return BaseAPIResponse.success_response(None)
+
+
+@admin_api_v1_router.post(
+    "/kek/rewrap",
+    response_model=BaseAPIResponse[KEKRewrapResponse],
+    summary="Re-encrypt all active BYOK credentials with the active KEK",
+)
+def rewrap_kek(
+    data: KEKRewrapRequest = KEKRewrapRequest(),
+    admin: AdminKeyIdentity = Depends(RequireByokAdmin),
+    service: ProviderCredentialService = Depends(get_provider_credential_service),
+):
+    """Re-encrypt every active credential with a (possibly new) KEK version.
+
+    Requires ``BYOK_MASTER_KEY_V{to_version}`` (or ``BYOK_MASTER_KEY`` for v1)
+    to be configured. Credentials already at the target version are skipped.
+    Credentials that cannot be decrypted with any configured KEK are skipped
+    and counted in ``skipped``.
+    """
+    to_version = data.to_version or KEY_VERSION
+    try:
+        rewrapped, skipped = service.rewrap_all(
+            to_version=to_version,
+        )
+    except ProviderCredentialError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    return BaseAPIResponse.success_response(
+        KEKRewrapResponse(
+            rewrapped=rewrapped,
+            skipped=skipped,
+            to_version=to_version,
+        )
+    )
