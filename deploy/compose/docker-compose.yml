@@ -45,7 +45,8 @@ services:
 
   postgres:
     profiles: ["core"]
-    image: pgvector/pgvector:pg16
+    # pgvector/pgvector:pg17 currently ships PostgreSQL 17.12, matching Supabase.
+    image: pgvector/pgvector:pg17
     expose:
       - "5432"
     environment:

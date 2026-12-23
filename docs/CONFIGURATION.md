@@ -187,7 +187,7 @@ same `USE_QDRANT_*` layer flags or their `USE_PGVECTOR_*` equivalents). Run
 Alembic as the owner/superuser so migration `f3b4c5d6e7f8` can
 `CREATE EXTENSION vector` and create the `llm_cache_vectors` table; use a
 pgvector-enabled Postgres image (the bundled compose files use
-`pgvector/pgvector:pg16`). Phase 1 is dense-first: there is no sparse BM25/RRF,
+`pgvector/pgvector:pg17`). Phase 1 is dense-first: there is no sparse BM25/RRF,
 and the same `PYTHON_ENV`/`CACHE_MODE`/retention knobs apply. See
 [`limitations.md`](limitations.md).
 
@@ -196,7 +196,7 @@ same `USE_QDRANT_*` layer flags or their `USE_PGVECTOR_*` equivalents). Run
 Alembic as the owner/superuser so migration `f3b4c5d6e7f8` can
 `CREATE EXTENSION vector` and create the `llm_cache_vectors` table; use a
 pgvector-enabled Postgres image (the bundled compose files use
-`pgvector/pgvector:pg16`). Phase 1 is dense-first: there is no sparse BM25/RRF,
+`pgvector/pgvector:pg17`). Phase 1 is dense-first: there is no sparse BM25/RRF,
 and the same `PYTHON_ENV`/`CACHE_MODE`/retention knobs apply. See
 [`limitations.md`](limitations.md).
 
