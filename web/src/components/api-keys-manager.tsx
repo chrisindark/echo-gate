@@ -178,7 +178,7 @@ export function ApiKeysManager() {
   return (
     <Card
       size="3"
-      className="relative overflow-hidden p-6 sm:p-7 border-border/80 bg-gradient-to-br from-card via-card to-primary/[0.03] space-y-6 shadow-xs"
+      className="relative overflow-hidden p-4 sm:p-7 border-border/80 bg-gradient-to-br from-card via-card to-primary/[0.03] space-y-6 shadow-xs"
     >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-border/50">
@@ -223,7 +223,7 @@ export function ApiKeysManager() {
             </button>
           </Dialog.Trigger>
 
-          <Dialog.Content maxWidth="450px">
+          <Dialog.Content maxWidth="450px" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <Dialog.Title>Generate API Key</Dialog.Title>
             <Dialog.Description size="2" mb="4">
               Enter a name to identify this key (e.g. &apos;Production App&apos;
@@ -418,7 +418,7 @@ export function ApiKeysManager() {
         open={Boolean(revealedKey)}
         onOpenChange={(open) => !open && setRevealedKey(null)}
       >
-        <Dialog.Content maxWidth="520px">
+        <Dialog.Content maxWidth="520px" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <div className="flex items-center gap-2 mb-2 text-success">
             <Key className="w-5 h-5" />
             <Dialog.Title>API Key Generated</Dialog.Title>

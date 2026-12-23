@@ -114,7 +114,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 md:p-10 bg-background">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 bg-background">
       <div className="max-w-4xl mx-auto space-y-8">
         {/* Page Header */}
         <div className="border-b border-border/60 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -134,10 +134,12 @@ export default function SettingsPage() {
           </div>
 
           {user && (
-            <div className="flex items-center gap-3 bg-muted/40 p-2 px-3 rounded-xl border border-border">
-              <div className="text-right text-xs">
-                <div className="font-medium text-foreground">{user.email}</div>
-                <div className="text-muted-foreground font-mono text-[11px]">
+            <div className="flex items-center gap-3 bg-muted/40 p-2 px-3 rounded-xl border border-border max-w-full min-w-0">
+              <div className="text-right text-xs min-w-0">
+                <div className="font-medium text-foreground truncate max-w-[220px] sm:max-w-[280px]">
+                  {user.email}
+                </div>
+                <div className="text-muted-foreground font-mono text-[11px] truncate max-w-[220px] sm:max-w-[280px]">
                   Tenant: {tenantId}
                 </div>
               </div>
@@ -410,7 +412,7 @@ export default function SettingsPage() {
                 <div className="space-y-5">
                   {/* API Key */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex flex-wrap items-center justify-between gap-1">
                       <span className="flex items-center gap-1.5">
                         <Lock className="w-3.5 h-3.5" /> Active API Key
                         (X-API-Key)
@@ -420,27 +422,29 @@ export default function SettingsPage() {
                       </span>
                     </label>
                     <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <TextField.Root
-                          type={showKey ? 'text' : 'password'}
-                          value={inputKey}
-                          onChange={(e) => setInputKey(e.target.value)}
-                          placeholder="eg_..."
-                          className="font-mono text-sm"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowKey(!showKey)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                          title={showKey ? 'Hide key' : 'Show key'}
-                        >
-                          {showKey ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
+                      <TextField.Root
+                        type={showKey ? 'text' : 'password'}
+                        value={inputKey}
+                        onChange={(e) => setInputKey(e.target.value)}
+                        placeholder="eg_..."
+                        className="font-mono text-sm flex-1"
+                      >
+                        <TextField.Slot side="right">
+                          <button
+                            type="button"
+                            onClick={() => setShowKey(!showKey)}
+                            className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                            title={showKey ? 'Hide key' : 'Show key'}
+                            aria-label={showKey ? 'Hide key' : 'Show key'}
+                          >
+                            {showKey ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </TextField.Slot>
+                      </TextField.Root>
                       <Button
                         type="button"
                         variant="soft"
@@ -464,7 +468,7 @@ export default function SettingsPage() {
 
                   {/* Admin API Key */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex flex-wrap items-center justify-between gap-1">
                       <span className="flex items-center gap-1.5">
                         <Shield className="w-3.5 h-3.5" /> Operator Admin Key
                         (X-Admin-Key)
@@ -473,27 +477,29 @@ export default function SettingsPage() {
                         Required for the Quota & Cache Admin pages
                       </span>
                     </label>
-                    <div className="relative">
-                      <TextField.Root
-                        type={showAdminKey ? 'text' : 'password'}
-                        value={inputAdminKey}
-                        onChange={(e) => setInputAdminKey(e.target.value)}
-                        placeholder="ega_..."
-                        className="font-mono text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowAdminKey(!showAdminKey)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                        title={showAdminKey ? 'Hide key' : 'Show key'}
-                      >
-                        {showAdminKey ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
+                    <TextField.Root
+                      type={showAdminKey ? 'text' : 'password'}
+                      value={inputAdminKey}
+                      onChange={(e) => setInputAdminKey(e.target.value)}
+                      placeholder="ega_..."
+                      className="font-mono text-sm w-full"
+                    >
+                      <TextField.Slot side="right">
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminKey(!showAdminKey)}
+                          className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                          title={showAdminKey ? 'Hide key' : 'Show key'}
+                          aria-label={showAdminKey ? 'Hide key' : 'Show key'}
+                        >
+                          {showAdminKey ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </TextField.Slot>
+                    </TextField.Root>
                     <Text size="1" color="gray">
                       Cross-tenant operator credential created on the gateway
                       host with{' '}
@@ -526,49 +532,53 @@ export default function SettingsPage() {
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center justify-between pt-4 border-t border-border/50">
-                  <div className="text-xs text-muted-foreground flex items-center gap-2">
-                    <Server className="w-4 h-4" />
-                    <span>Gateway Backend: {API_ROOT}</span>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 border-t border-border/50">
+                  <div className="text-xs text-muted-foreground flex items-center gap-2 min-w-0">
+                    <Server className="w-4 h-4 shrink-0" />
+                    <span className="break-all">
+                      Gateway Backend: {API_ROOT}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      try {
-                        localStorage.removeItem('echo_gate_api_key');
-                        localStorage.removeItem('echo_gate_admin_key');
-                        localStorage.removeItem('echo_gate_quota_tenant');
-                      } catch {
-                        // ignore
-                      }
-                      setApiKey('');
-                      setAdminKey('');
-                      setQuotaTenant('');
-                      setInputKey('');
-                      setInputAdminKey('');
-                      setInputQuotaTenant('');
-                    }}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap border border-destructive/30 text-destructive hover:bg-destructive/10 transition-all active:scale-[0.98] cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span>Clear Browser Credentials</span>
-                  </button>
-                  <button
-                    type="submit"
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white whitespace-nowrap bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 active:scale-[0.98] transition-all duration-200 cursor-pointer"
-                  >
-                    {saved ? (
-                      <>
-                        <Check className="w-4 h-4 text-success" />
-                        <span>Saved Successfully</span>
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-4 h-4" />
-                        <span>Save Credentials</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          localStorage.removeItem('echo_gate_api_key');
+                          localStorage.removeItem('echo_gate_admin_key');
+                          localStorage.removeItem('echo_gate_quota_tenant');
+                        } catch {
+                          // ignore
+                        }
+                        setApiKey('');
+                        setAdminKey('');
+                        setQuotaTenant('');
+                        setInputKey('');
+                        setInputAdminKey('');
+                        setInputQuotaTenant('');
+                      }}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap border border-destructive/30 text-destructive hover:bg-destructive/10 transition-all active:scale-[0.98] cursor-pointer w-full sm:w-auto"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Clear Browser Credentials</span>
+                    </button>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white whitespace-nowrap bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 active:scale-[0.98] transition-all duration-200 cursor-pointer w-full sm:w-auto"
+                    >
+                      {saved ? (
+                        <>
+                          <Check className="w-4 h-4 text-success" />
+                          <span>Saved Successfully</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" />
+                          <span>Save Credentials</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               </Card>
             </form>

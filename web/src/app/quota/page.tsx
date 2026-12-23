@@ -231,7 +231,7 @@ export default function QuotaPage() {
   // state, not an error. Explain it rather than showing a bare 401.
   if (!adminKey) {
     return (
-      <div className="flex-1 overflow-y-auto p-6 md:p-10 bg-background">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 bg-background">
         <div className="max-w-2xl mx-auto mt-10">
           <Card size="3" className="p-8 border-border/80 space-y-4 text-center">
             <div className="flex justify-center">
@@ -415,7 +415,7 @@ export default function QuotaPage() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 md:p-10 bg-background">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 bg-background">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Page Header */}
         <div className="border-b border-border/60 pb-6">

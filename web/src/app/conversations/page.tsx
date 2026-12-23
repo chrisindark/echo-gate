@@ -16,11 +16,9 @@ import {
   AlertTriangle,
   Braces,
   Brain,
-  Check,
   ChevronDown,
   Clock,
   Code2,
-  Copy,
   MessagesSquare,
   PanelLeftClose,
   PanelLeftOpen,
@@ -43,6 +41,9 @@ import React, {
 import { ConversationSidebar } from '@/components/conversation-sidebar';
 import { MessageContent } from '@/components/chat/message-content';
 import { ChatComposer } from '@/components/chat/chat-composer';
+import { CopyButton } from '@/components/copy-button';
+import { useMediaQuery } from '@/hooks/use-media-query';
+import { takeChatHandoff } from '@/lib/chat-handoff';
 import {
   CallerQuotaBadge,
   RoutingDiagnosticsBox,
@@ -179,6 +180,25 @@ interface ChatTurnMessage {
   createdAt?: string;
 }
 
+interface SubmitOverrides {
+  provider?: string;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  stream?: boolean;
+  thinking?: boolean;
+  thinkingBudget?: number;
+  promptOptimization?: boolean;
+  disableLog?: boolean;
+  redactPii?: boolean;
+  guardrailsMode?: GuardrailUiMode;
+  guardrailsInstruction?: string;
+  responseFormatType?: 'text' | 'json_object' | 'json_schema';
+  schemaName?: string;
+  strictSchema?: boolean;
+  schemaContent?: string;
+}
+
 export default function ChatPage() {
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<ChatTurnMessage[]>([]);
@@ -200,8 +220,14 @@ export default function ChatPage() {
   const [activeConversationId, setActiveConversationId] = useState<
     string | null
   >(null);
+  const activeConversationIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
   const [isConversationSidebarOpen, setIsConversationSidebarOpen] =
     useState(true);
+  const [isSidebarReady, setIsSidebarReady] = useState(false);
   const [loadingConversations, setLoadingConversations] = useState(false);
 
   // A phone starts with the history drawer closed so the conversation gets the
@@ -209,7 +235,10 @@ export default function ChatPage() {
   // appropriate default without fighting the user's in-viewport choice.
   useEffect(() => {
     const query = window.matchMedia('(max-width: 767px)');
-    const sync = () => setIsConversationSidebarOpen(!query.matches);
+    const sync = () => {
+      setIsConversationSidebarOpen(!query.matches);
+      setIsSidebarReady(true);
+    };
     sync();
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
@@ -284,10 +313,14 @@ export default function ChatPage() {
     JSON.stringify(SCHEMA_PRESETS[0].schema, null, 2)
   );
   const [schemaError, setSchemaError] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [rawViewMap, setRawViewMap] = useState<Record<string, boolean>>({});
   const [elapsed, setElapsed] = useState(0);
   const [lastLatency, setLastLatency] = useState<number | null>(null);
+  const isDesktopParams = useMediaQuery('(min-width: 1024px)');
+  const handoffHandledRef = useRef(false);
+  const submitMessageRef = useRef<
+    ((rawText: string, overrides?: SubmitOverrides) => Promise<void>) | null
+  >(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -297,6 +330,15 @@ export default function ChatPage() {
     isNearBottom,
     jumpToBottom,
   } = useStickToBottom([messages, loading]);
+
+  useEffect(() => {
+    if (!isSettingsOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsSettingsOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSettingsOpen, setIsSettingsOpen]);
 
   // (scrolling is handled by useStickToBottom; jumpToBottom is used by the
   // "Jump to latest" pill below)
@@ -435,31 +477,95 @@ export default function ChatPage() {
     [apiKey, accessToken]
   );
 
-  // Load conversation list and check initial URL query params
+  // Load conversation list and check initial URL query params. A playground
+  // handoff creates the thread and replays the prompt through the conversation
+  // endpoint so caching (Redis/Qdrant) and the LLM provider path apply exactly
+  // as they do for a manually typed turn.
   useEffect(() => {
+    let cancelled = false;
+
     const loadInitialState = async () => {
       setLoadingConversations(true);
       try {
         const list = await fetchConversations(apiKey, accessToken);
-        setConversations(list);
+        if (!cancelled) setConversations(list);
+      } catch (err) {
+        console.error('Failed to load initial conversations:', err);
+      }
 
+      if (cancelled) {
+        setLoadingConversations(false);
+        return;
+      }
+
+      try {
         const params = new URLSearchParams(window.location.search);
         const convParam = params.get('c');
         const hashParam = params.get('hash');
 
         if (convParam) {
-          await selectConversation(convParam);
+          if (convParam !== activeConversationIdRef.current) {
+            await selectConversation(convParam);
+          }
         } else if (hashParam) {
           await loadHash(hashParam);
+        } else if (
+          params.get('handoff') === '1' &&
+          !handoffHandledRef.current
+        ) {
+          handoffHandledRef.current = true;
+          const payload = takeChatHandoff();
+          if (payload) {
+            setSelectedProvider(payload.provider ?? '');
+            setSelectedModel(payload.model ?? '');
+            setTemperature(payload.temperature);
+            setMaxTokens(payload.maxTokens);
+            setStream(payload.stream);
+            setThinking(payload.thinking);
+            setThinkingBudget(payload.thinkingBudget);
+            setPromptOptimization(payload.promptOptimization);
+            setDisableLog(payload.disableLog);
+            setRedactPii(payload.redactPii);
+            setGuardrailsMode(payload.guardrailsMode);
+            setGuardrailsInstruction(payload.guardrailsInstruction);
+            setResponseFormatType(payload.responseFormatType);
+            setSchemaName(payload.schemaName);
+            setStrictSchema(payload.strictSchema);
+            setSchemaContent(payload.schemaContent);
+            window.history.replaceState({}, '', '/conversations');
+            void submitMessageRef.current?.(payload.prompt, {
+              provider: payload.provider,
+              model: payload.model,
+              temperature: payload.temperature,
+              maxTokens: payload.maxTokens,
+              stream: payload.stream,
+              thinking: payload.thinking,
+              thinkingBudget: payload.thinkingBudget,
+              promptOptimization: payload.promptOptimization,
+              disableLog: payload.disableLog,
+              redactPii: payload.redactPii,
+              guardrailsMode: payload.guardrailsMode,
+              guardrailsInstruction: payload.guardrailsInstruction,
+              responseFormatType: payload.responseFormatType,
+              schemaName: payload.schemaName,
+              strictSchema: payload.strictSchema,
+              schemaContent: payload.schemaContent,
+            });
+          } else {
+            window.history.replaceState({}, '', '/conversations');
+          }
         }
       } catch (err) {
-        console.error('Failed to load initial conversations:', err);
+        console.error('Failed to load initial conversation state:', err);
       } finally {
-        setLoadingConversations(false);
+        if (!cancelled) setLoadingConversations(false);
       }
     };
 
-    loadInitialState();
+    void loadInitialState();
+    return () => {
+      cancelled = true;
+    };
   }, [apiKey, accessToken, selectConversation, loadHash]);
 
   const handleNewConversation = () => {
@@ -506,11 +612,39 @@ export default function ChatPage() {
     }
   };
 
-  const handleSubmit = async () => {
-    if (!prompt.trim() || loading || !activeModel) return;
+  const submitMessage = async (
+    rawText: string,
+    overrides: SubmitOverrides = {}
+  ) => {
+    const userText = rawText.trim();
+    if (!userText || loading) return;
 
-    const userText = prompt.trim();
-    setPrompt('');
+    const effectiveProvider =
+      overrides.provider ??
+      (activeProvider && activeProvider !== AUTO_PROVIDER_ID
+        ? activeProvider
+        : '');
+    const effectiveModel = overrides.model ?? activeModel;
+    if (!effectiveModel) return;
+
+    const effectiveTemperature = overrides.temperature ?? temperature;
+    const effectiveMaxTokens = clampMaxTokens(overrides.maxTokens ?? maxTokens);
+    const effectiveStream = overrides.stream ?? stream;
+    const effectiveThinking = overrides.thinking ?? thinking;
+    const effectiveThinkingBudget = overrides.thinkingBudget ?? thinkingBudget;
+    const effectivePromptOptimization =
+      overrides.promptOptimization ?? promptOptimization;
+    const effectiveDisableLog = overrides.disableLog ?? disableLog;
+    const effectiveRedactPii = overrides.redactPii ?? redactPii;
+    const effectiveGuardrailsMode = overrides.guardrailsMode ?? guardrailsMode;
+    const effectiveGuardrailsInstruction =
+      overrides.guardrailsInstruction ?? guardrailsInstruction;
+    const effectiveResponseFormatType =
+      overrides.responseFormatType ?? responseFormatType;
+    const effectiveSchemaName = overrides.schemaName ?? schemaName;
+    const effectiveStrictSchema = overrides.strictSchema ?? strictSchema;
+    const effectiveSchemaContent = overrides.schemaContent ?? schemaContent;
+
     setLoading(true);
 
     let currentConvId = activeConversationId;
@@ -546,8 +680,8 @@ export default function ChatPage() {
       role: 'assistant',
       content: '',
       reasoningContent: '',
-      modelUsed: activeModel,
-      isStreaming: stream,
+      modelUsed: effectiveModel,
+      isStreaming: effectiveStream,
       isThinkingOpen: true,
       createdAt: new Date().toISOString(),
     };
@@ -566,34 +700,36 @@ export default function ChatPage() {
       };
 
       const guardrailsPayload = buildGuardrailsPayload(
-        guardrailsMode,
-        guardrailsInstruction
+        effectiveGuardrailsMode,
+        effectiveGuardrailsInstruction
       );
       const bodyPayload: Record<string, unknown> = {
-        ...(activeProvider && activeProvider !== AUTO_PROVIDER_ID
-          ? { service_name: activeProvider }
+        ...(effectiveProvider && effectiveProvider !== AUTO_PROVIDER_ID
+          ? { service_name: effectiveProvider }
           : {}),
-        model: activeModel,
+        model: effectiveModel,
         message: userText,
-        temperature: temperature,
-        max_tokens: clampMaxTokens(maxTokens),
-        stream: stream,
-        thinking: thinking,
-        thinking_budget: thinking ? thinkingBudget : undefined,
-        prompt_optimization: promptOptimization,
-        disable_log: disableLog,
-        redact_pii: redactPii,
+        temperature: effectiveTemperature,
+        max_tokens: effectiveMaxTokens,
+        stream: effectiveStream,
+        thinking: effectiveThinking,
+        thinking_budget: effectiveThinking
+          ? effectiveThinkingBudget
+          : undefined,
+        prompt_optimization: effectivePromptOptimization,
+        disable_log: effectiveDisableLog,
+        redact_pii: effectiveRedactPii,
         ...(guardrailsPayload !== undefined
           ? { guardrails: guardrailsPayload }
           : {}),
       };
 
-      if (responseFormatType === 'json_object') {
+      if (effectiveResponseFormatType === 'json_object') {
         bodyPayload.response_format = { type: 'json_object' };
-      } else if (responseFormatType === 'json_schema') {
+      } else if (effectiveResponseFormatType === 'json_schema') {
         let parsedSchema: Record<string, unknown>;
         try {
-          parsedSchema = JSON.parse(schemaContent);
+          parsedSchema = JSON.parse(effectiveSchemaContent);
         } catch {
           setMessages((prev) =>
             prev.map((m) =>
@@ -613,8 +749,8 @@ export default function ChatPage() {
         bodyPayload.response_format = {
           type: 'json_schema',
           json_schema: {
-            name: schemaName.trim() || 'structured_response',
-            strict: strictSchema,
+            name: effectiveSchemaName.trim() || 'structured_response',
+            strict: effectiveStrictSchema,
             schema: parsedSchema,
           },
         };
@@ -659,7 +795,11 @@ export default function ChatPage() {
       }
 
       const contentType = res.headers.get('content-type') || '';
-      if (stream && contentType.includes('text/event-stream') && res.body) {
+      if (
+        effectiveStream &&
+        contentType.includes('text/event-stream') &&
+        res.body
+      ) {
         const reader = res.body.getReader();
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
@@ -731,7 +871,7 @@ export default function ChatPage() {
                 if (delta.content) {
                   accumulatedText += delta.content;
 
-                  if (accumulatedText.startsWith('<think>')) {
+                  if (accumulatedText.startsWith(' thinking')) {
                     const closeIndex = accumulatedText.indexOf('</think>');
                     if (closeIndex !== -1) {
                       accumulatedReasoning = accumulatedText
@@ -800,7 +940,7 @@ export default function ChatPage() {
           const rawText = msg.content || '';
           assistantReasoning = msg.reasoning_content || '';
 
-          if (rawText.startsWith('<think>')) {
+          if (rawText.startsWith(' thinking')) {
             const closeIndex = rawText.indexOf('</think>');
             if (closeIndex !== -1) {
               assistantReasoning = rawText.slice(7, closeIndex).trim();
@@ -863,6 +1003,18 @@ export default function ChatPage() {
     }
   };
 
+  useEffect(() => {
+    submitMessageRef.current = submitMessage;
+  });
+
+  const handleSubmit = async () => {
+    if (loading || !activeModel) return;
+    const userText = prompt.trim();
+    if (!userText) return;
+    setPrompt('');
+    await submitMessage(userText);
+  };
+
   const isJsonText = (text: string) => {
     if (!text) return false;
     const trimmed = text.trim();
@@ -892,7 +1044,7 @@ export default function ChatPage() {
     <div className="flex-1 relative flex h-full overflow-hidden bg-background">
       {/* 1. Left Conversation History Sidebar */}
       <ConversationSidebar
-        isOpen={isConversationSidebarOpen}
+        isOpen={isSidebarReady && isConversationSidebarOpen}
         onToggle={() =>
           setIsConversationSidebarOpen(!isConversationSidebarOpen)
         }
@@ -1068,11 +1220,17 @@ export default function ChatPage() {
                     key={msg.id}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex justify-end"
+                    className="flex flex-col items-end gap-1.5 min-w-0"
                   >
                     <div className="bg-primary text-primary-foreground px-5 py-3.5 rounded-2xl rounded-tr-sm max-w-[85%] min-w-0 text-base shadow-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                       {msg.content}
                     </div>
+                    <CopyButton
+                      text={msg.content}
+                      label="Copy prompt"
+                      title="Copy prompt"
+                      className="border-transparent bg-transparent px-1.5 py-0.5"
+                    />
                   </motion.div>
                 );
               }
@@ -1301,22 +1459,12 @@ export default function ChatPage() {
                               <Code2 className="w-3 h-3" />
                               Raw
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(formatted);
-                                setCopiedId(msg.id);
-                                setTimeout(() => setCopiedId(null), 2000);
-                              }}
-                              className="px-2 py-0.5 rounded bg-muted/70 hover:bg-muted text-[11px] text-foreground flex items-center gap-1"
-                            >
-                              {copiedId === msg.id ? (
-                                <Check className="w-3 h-3 text-success" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                              Copy
-                            </button>
+                            <CopyButton
+                              text={formatted}
+                              label="Copy"
+                              title="Copy response"
+                              className="px-2 py-0.5"
+                            />
                           </div>
                         </div>
                         <pre className="p-3 rounded-xl bg-muted/40 border border-border/60 font-mono text-xs overflow-x-auto text-success whitespace-pre">
@@ -1337,22 +1485,14 @@ export default function ChatPage() {
                           isStreaming={msg.isStreaming}
                         />
                         {!msg.isStreaming && msg.content && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(msg.content);
-                              setCopiedId(msg.id);
-                              setTimeout(() => setCopiedId(null), 2000);
-                            }}
-                            className="absolute -top-1 right-0 opacity-0 group-hover/msg:opacity-100 transition-opacity p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                            title="Copy message"
-                          >
-                            {copiedId === msg.id ? (
-                              <Check className="w-3.5 h-3.5 text-success" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
+                          <div className="mt-2 flex justify-end">
+                            <CopyButton
+                              text={msg.content}
+                              label="Copy response"
+                              title="Copy response"
+                              className="border-transparent bg-transparent px-1.5 py-0.5"
+                            />
+                          </div>
                         )}
                       </div>
                     )}
@@ -1465,7 +1605,7 @@ export default function ChatPage() {
               }
             />
 
-            <div className="flex items-center justify-between mt-2 px-1 gap-2">
+            <div className="flex flex-wrap items-center justify-between mt-2 px-1 gap-x-3 gap-y-1">
               <span className="text-[11px] text-muted-foreground">
                 Echo Gate multi-turn conversation with semantic caching and
                 prompt token reduction.
@@ -1502,28 +1642,53 @@ export default function ChatPage() {
       {/* Parameters Inspector (Right Panel) */}
       <AnimatePresence>
         {isSettingsOpen && (
-          <motion.aside
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 320, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="flex flex-col border-l border-border bg-card shrink-0 h-full overflow-hidden absolute right-0 z-40 md:relative md:z-auto shadow-xl md:shadow-none"
-          >
-            <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
-                <Settings2 className="w-4 h-4 text-primary" />
-                <span>Parameters</span>
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsSettingsOpen(false)}
+              className="lg:hidden fixed inset-0 z-40 bg-background/70 backdrop-blur-xs"
+              aria-hidden="true"
+            />
+            <motion.aside
+              initial={
+                isDesktopParams
+                  ? { width: 0, opacity: 0 }
+                  : { x: '100%', opacity: 0 }
+              }
+              animate={
+                isDesktopParams
+                  ? { width: 320, opacity: 1 }
+                  : { x: 0, opacity: 1 }
+              }
+              exit={
+                isDesktopParams
+                  ? { width: 0, opacity: 0 }
+                  : { x: '100%', opacity: 0 }
+              }
+              transition={{ duration: 0.2 }}
+              role="dialog"
+              aria-modal={!isDesktopParams}
+              aria-label="Conversation parameters"
+              className="flex flex-col border-l border-border bg-card shrink-0 h-full overflow-hidden fixed inset-y-0 right-0 z-50 w-[min(100vw,380px)] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[320px] lg:shadow-none"
+            >
+              <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
+                  <Settings2 className="w-4 h-4 text-primary" />
+                  <span>Parameters</span>
+                </div>
+                <button
+                  onClick={() => setIsSettingsOpen(false)}
+                  className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  title="Close parameters"
+                  aria-label="Close parameters"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                onClick={() => setIsSettingsOpen(false)}
-                className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                title="Close parameters"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
+              <div className="flex-1 overflow-y-auto p-4 md:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-6">
               <div>
                 <div className="space-y-4">
                   {modelsError ? (
@@ -1852,8 +2017,9 @@ export default function ChatPage() {
                   )}
                 </div>
               </div>
-            </div>
-          </motion.aside>
+              </div>
+            </motion.aside>
+          </>
         )}
       </AnimatePresence>
     </div>

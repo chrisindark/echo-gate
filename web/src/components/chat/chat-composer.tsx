@@ -113,10 +113,10 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(
           )}
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-border/60 px-3 py-2">
-          <span className="text-[11px] text-muted-foreground">
+          <span className="min-w-0 truncate text-[11px] text-muted-foreground">
             {hint ?? 'Enter to send · Shift+Enter for newline'}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {typeof tokenCount === 'number' && tokenCount > 0 && (
               <span className="font-mono text-[11px] text-muted-foreground">
                 ~{tokenCount} tok

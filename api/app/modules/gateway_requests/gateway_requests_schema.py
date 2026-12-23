@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class RoutingDecision(str, Enum):
@@ -73,6 +73,21 @@ class GatewayRequestLogBase(BaseModel):
     model_config = ConfigDict(
         from_attributes=True, populate_by_name=True, serialize_by_alias=True
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_mapped_metadata(cls, data: Any) -> Any:
+        # ``metadata`` is a reserved attribute on SQLAlchemy declarative classes
+        # (``Base.metadata``), so ``getattr(orm_obj, "metadata")`` resolves to
+        # the MetaData instance instead of the mapped column. Rebuild a plain
+        # dict with the mapped ``metadata_`` value under the API alias.
+        if isinstance(data, dict) or not hasattr(data, "metadata_"):
+            return data
+        mapped = {
+            key: value for key, value in vars(data).items() if not key.startswith("_")
+        }
+        mapped["metadata"] = getattr(data, "metadata_", None)
+        return mapped
 
 
 class GatewayRequestLogCreate(GatewayRequestLogBase):

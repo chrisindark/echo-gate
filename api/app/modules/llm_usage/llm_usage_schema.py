@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class LlmUsageLogBase(BaseModel):
@@ -45,6 +45,19 @@ class LlmUsageLogBase(BaseModel):
     model_config = ConfigDict(
         from_attributes=True, populate_by_name=True, serialize_by_alias=True
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_mapped_metadata(cls, data):
+        # See GatewayRequestLogBase: SQLAlchemy reserves ``metadata`` on the
+        # declarative class, so read the mapped ``metadata_`` attribute first.
+        if isinstance(data, dict) or not hasattr(data, "metadata_"):
+            return data
+        mapped = {
+            key: value for key, value in vars(data).items() if not key.startswith("_")
+        }
+        mapped["metadata"] = getattr(data, "metadata_", None)
+        return mapped
 
 
 class LlmUsageLogCreate(LlmUsageLogBase):

@@ -14,7 +14,6 @@ import {
   Key,
   LogIn,
   LogOut,
-  Menu,
   MessagesSquare,
   PanelLeftClose,
   PanelLeftOpen,
@@ -34,7 +33,15 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 const SIDEBAR_COLLAPSED_KEY = 'echo_gate_sidebar_collapsed';
 
-export function AppSidebar() {
+interface AppSidebarProps {
+  mobileOpen?: boolean;
+  onMobileOpenChange?: (open: boolean) => void;
+}
+
+export function AppSidebar({
+  mobileOpen,
+  onMobileOpenChange,
+}: AppSidebarProps = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const { apiKey, adminKey } = useApiKey();
@@ -55,16 +62,31 @@ export function AppSidebar() {
       return false;
     }
   });
-  // Mobile overlay open state
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [prevPathname, setPrevPathname] = useState(pathname);
+  // Mobile overlay open state (owned by AppShell when provided so the mobile
+  // top bar trigger and drawer stay in sync).
+  const [internalMobileOpen, setInternalMobileOpen] = useState(false);
+  const isMobileOpen = mobileOpen ?? internalMobileOpen;
   const [signingOut, setSigningOut] = useState(false);
 
-  // Close mobile drawer when route changes during render
-  if (prevPathname !== pathname) {
-    setPrevPathname(pathname);
-    setIsMobileOpen(false);
-  }
+  const setMobileOpen = (open: boolean) => {
+    if (onMobileOpenChange) {
+      onMobileOpenChange(open);
+    } else {
+      setInternalMobileOpen(open);
+    }
+  };
+
+  useEffect(() => {
+    if (!isMobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (onMobileOpenChange) onMobileOpenChange(false);
+        else setInternalMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileOpen, onMobileOpenChange]);
 
   // Keyboard shortcut Ctrl+B or Cmd+B to toggle collapse
   useEffect(() => {
@@ -137,7 +159,12 @@ export function AppSidebar() {
   const sidebarContent = (collapsed: boolean) => (
     <div className="flex flex-col h-full select-none">
       {/* Header */}
-      <div className="h-14 border-b border-border flex items-center px-3.5 justify-between shrink-0">
+      <div
+        className={cn(
+          'h-14 border-b border-border flex items-center justify-between shrink-0',
+          collapsed ? 'px-3.5' : 'pl-3.5 pr-12 md:pr-3.5'
+        )}
+      >
         {!collapsed ? (
           <>
             <Link
@@ -404,19 +431,6 @@ export function AppSidebar() {
 
   return (
     <>
-      {/* Mobile-only toggle button */}
-      <button
-        type="button"
-        onClick={() => setIsMobileOpen(true)}
-        className={cn(
-          'md:hidden fixed top-3 left-3 z-50 p-2 bg-card/90 backdrop-blur-xs border border-border rounded-lg shadow-sm hover:bg-muted text-foreground transition-colors cursor-pointer',
-          isMobileOpen && 'hidden'
-        )}
-        aria-label="Open navigation"
-      >
-        <Menu className="w-4 h-4" />
-      </button>
-
       {/* Mobile Drawer (Overlay) */}
       <AnimatePresence>
         {isMobileOpen && (
@@ -425,10 +439,11 @@ export function AppSidebar() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setIsMobileOpen(false)}
+              onClick={() => setMobileOpen(false)}
               className="md:hidden fixed inset-0 bg-background/80 backdrop-blur-xs z-40"
             />
             <motion.aside
+              id="app-mobile-navigation"
               initial={{ x: -24, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -24, opacity: 0 }}
@@ -438,7 +453,7 @@ export function AppSidebar() {
             >
               <button
                 type="button"
-                onClick={() => setIsMobileOpen(false)}
+                onClick={() => setMobileOpen(false)}
                 className="absolute top-3 right-3 z-10 p-2 rounded-lg bg-card/90 border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer md:hidden"
                 aria-label="Close navigation"
               >

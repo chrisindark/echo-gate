@@ -16,12 +16,11 @@ import {
   AlertCircle,
   Braces,
   Brain,
-  Check,
   ChevronDown,
   Clock,
   Code2,
-  Copy,
   Database,
+  MessagesSquare,
   RefreshCw,
   Settings2,
   Sparkles,
@@ -40,6 +39,9 @@ import {
 } from '@/components/privacy-directives-field';
 import { MessageContent } from '@/components/chat/message-content';
 import { ChatComposer } from '@/components/chat/chat-composer';
+import { CopyButton } from '@/components/copy-button';
+import { useMediaQuery } from '@/hooks/use-media-query';
+import { saveChatHandoff } from '@/lib/chat-handoff';
 import {
   CallerQuotaBadge,
   RoutingDiagnosticsBox,
@@ -236,8 +238,8 @@ export default function Home() {
     JSON.stringify(SCHEMA_PRESETS[0].schema, null, 2)
   );
   const [schemaError, setSchemaError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [rawView, setRawView] = useState(false);
+  const isDesktopParams = useMediaQuery('(min-width: 1024px)');
 
   const handleSchemaChange = (value: string) => {
     setSchemaContent(value);
@@ -343,6 +345,15 @@ export default function Home() {
       abortControllerRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isSettingsOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsSettingsOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSettingsOpen, setIsSettingsOpen]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -692,6 +703,34 @@ export default function Home() {
     }
   })();
 
+  const handoffPrompt = (submittedPrompt || prompt).trim();
+
+  const handleContinueInConversations = () => {
+    if (!handoffPrompt) return;
+    saveChatHandoff({
+      prompt: handoffPrompt,
+      provider:
+        activeProvider && activeProvider !== AUTO_PROVIDER_ID
+          ? activeProvider
+          : undefined,
+      model: activeModel || undefined,
+      temperature,
+      maxTokens: clampMaxTokens(maxTokens),
+      stream,
+      thinking,
+      thinkingBudget,
+      promptOptimization,
+      disableLog,
+      redactPii,
+      guardrailsMode,
+      guardrailsInstruction,
+      responseFormatType,
+      schemaName,
+      strictSchema,
+      schemaContent,
+    });
+  };
+
   return (
     <div className="flex-1 relative flex flex-col md:flex-row h-full overflow-hidden">
       {/* Main Chat Area */}
@@ -850,10 +889,16 @@ export default function Home() {
                 className="max-w-3xl mx-auto space-y-6 pb-8 min-w-0"
               >
                 {/* User Message */}
-                <div className="flex justify-end min-w-0">
+                <div className="flex flex-col items-end gap-1.5 min-w-0">
                   <div className="bg-primary text-primary-foreground px-4 py-3 rounded-2xl rounded-tr-sm max-w-[85%] min-w-0 text-sm sm:text-base shadow-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                     {submittedPrompt}
                   </div>
+                  <CopyButton
+                    text={submittedPrompt}
+                    label="Copy prompt"
+                    title="Copy prompt"
+                    className="border-transparent bg-transparent px-1.5 py-0.5"
+                  />
                 </div>
 
                 {/* AI Response or Error */}
@@ -998,24 +1043,12 @@ export default function Home() {
                               <Code2 className="w-3 h-3" />
                               {rawView ? 'Formatted' : 'Raw'}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(
-                                  formattedJson || response
-                                );
-                                setCopied(true);
-                                setTimeout(() => setCopied(false), 2000);
-                              }}
-                              className="px-2 py-1 rounded bg-muted/60 hover:bg-muted border border-border text-foreground flex items-center gap-1 cursor-pointer transition-colors"
-                            >
-                              {copied ? (
-                                <Check className="w-3 h-3 text-success" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                              {copied ? 'Copied' : 'Copy'}
-                            </button>
+                            <CopyButton
+                              text={formattedJson || response}
+                              label="Copy"
+                              title="Copy response"
+                              className="px-2 py-1"
+                            />
                           </div>
                         </div>
                       )}
@@ -1135,6 +1168,17 @@ export default function Home() {
                           isStreaming={loading}
                         />
                       )}
+
+                      {!loading && response && (
+                        <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-end">
+                          <CopyButton
+                            text={response}
+                            label="Copy response"
+                            title="Copy response"
+                            className="border-transparent bg-transparent px-1.5 py-0.5"
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1171,16 +1215,23 @@ export default function Home() {
               }
               autoFocus={!loading}
             />
-            <div className="flex items-center justify-between mt-2 px-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-2 px-1">
               <span className="text-[10px] text-muted-foreground">
                 Echo Gate may produce inaccurate information about people,
                 places, or facts.
               </span>
               <Link
-                href="/conversations"
-                className="text-[10px] text-primary hover:underline"
+                href={handoffPrompt ? '/conversations?handoff=1' : '/conversations'}
+                onClick={handleContinueInConversations}
+                className="text-[10px] text-primary hover:underline inline-flex items-center gap-1"
+                title={
+                  handoffPrompt
+                    ? 'Create a conversation thread with this prompt'
+                    : 'Open Conversations'
+                }
               >
-                Continue in Conversations →
+                <MessagesSquare className="w-3 h-3" />
+                Continue in Conversations
               </Link>
               {responseFormatType !== 'text' && (
                 <button
@@ -1202,28 +1253,53 @@ export default function Home() {
       {/* Parameters Inspector (Right Panel) */}
       <AnimatePresence>
         {isSettingsOpen && (
-          <motion.aside
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 320, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="flex flex-col border-l border-border bg-card shrink-0 h-full overflow-hidden absolute right-0 z-40 md:relative md:z-auto shadow-xl md:shadow-none"
-          >
-            <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
-                <Settings2 className="w-4 h-4 text-primary" />
-                <span>Parameters</span>
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsSettingsOpen(false)}
+              className="lg:hidden fixed inset-0 z-40 bg-background/70 backdrop-blur-xs"
+              aria-hidden="true"
+            />
+            <motion.aside
+              initial={
+                isDesktopParams
+                  ? { width: 0, opacity: 0 }
+                  : { x: '100%', opacity: 0 }
+              }
+              animate={
+                isDesktopParams
+                  ? { width: 320, opacity: 1 }
+                  : { x: 0, opacity: 1 }
+              }
+              exit={
+                isDesktopParams
+                  ? { width: 0, opacity: 0 }
+                  : { x: '100%', opacity: 0 }
+              }
+              transition={{ duration: 0.2 }}
+              role="dialog"
+              aria-modal={!isDesktopParams}
+              aria-label="Playground parameters"
+              className="flex flex-col border-l border-border bg-card shrink-0 h-full overflow-hidden fixed inset-y-0 right-0 z-50 w-[min(100vw,380px)] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[320px] lg:shadow-none"
+            >
+              <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
+                  <Settings2 className="w-4 h-4 text-primary" />
+                  <span>Parameters</span>
+                </div>
+                <button
+                  onClick={() => setIsSettingsOpen(false)}
+                  className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  title="Close parameters"
+                  aria-label="Close parameters"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                onClick={() => setIsSettingsOpen(false)}
-                className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                title="Close parameters"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
+              <div className="flex-1 overflow-y-auto p-4 md:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-6">
               <div>
                 <div className="space-y-4">
                   {modelsError ? (
@@ -1599,8 +1675,9 @@ export default function Home() {
                   </Flex>
                 </div>
               </div>
-            </div>
-          </motion.aside>
+              </div>
+            </motion.aside>
+          </>
         )}
       </AnimatePresence>
     </div>

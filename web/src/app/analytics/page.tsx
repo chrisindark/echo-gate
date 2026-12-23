@@ -626,7 +626,7 @@ export default function AnalyticsPage() {
   const waterfallEndToEnd = Number(latency?.component_breakdown?.total_ms ?? 0);
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 md:p-8 bg-background">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 bg-background">
       <div className="max-w-6xl mx-auto space-y-8">
         {/* Header and Time Range Selector */}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between border-b border-border/50 pb-6">

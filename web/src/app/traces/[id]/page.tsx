@@ -67,7 +67,7 @@ function TraceDetailContent() {
   }, [id, apiKey, refreshKey]);
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 md:p-8 bg-background">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 bg-background">
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Navigation Bar */}
         <div className="flex items-center justify-between border-b border-border/50 pb-4">

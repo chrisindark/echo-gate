@@ -156,7 +156,7 @@ export default function TenantPoliciesAdminPage() {
 
   if (!adminKey) {
     return (
-      <div className="flex-1 overflow-y-auto p-6 md:p-10 bg-background">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 bg-background">
         <div className="max-w-2xl mx-auto mt-10">
           <Card size="3" className="p-8 border-border/80 space-y-4 text-center">
             <div className="flex justify-center">
@@ -330,7 +330,7 @@ export default function TenantPoliciesAdminPage() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 md:p-10 bg-background">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 bg-background">
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Header */}
         <div className="border-b border-border/60 pb-6 flex items-start justify-between gap-4 flex-wrap">
@@ -388,7 +388,7 @@ export default function TenantPoliciesAdminPage() {
 
         {/* Upsert Form */}
         {formOpen && (
-          <Card size="3" className="p-6 border-primary/30 space-y-5">
+          <Card size="3" className="p-4 sm:p-6 border-primary/30 space-y-5">
             <Flex justify="between" align="center">
               <Heading size="4">
                 {editingTenant
@@ -657,7 +657,7 @@ export default function TenantPoliciesAdminPage() {
 
         {/* Policy Table */}
         <Card size="3" className="p-0 overflow-hidden border-border/80">
-          <div className="px-6 py-4 border-b border-border/60 flex items-center justify-between">
+          <div className="px-4 sm:px-6 py-4 border-b border-border/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
             <Text size="2" weight="bold">
               Configured Tenant Policies ({total})
             </Text>
@@ -744,7 +744,7 @@ export default function TenantPoliciesAdminPage() {
                     )}
                   </div>
 
-                  <Flex gap="2" className="shrink-0">
+                  <Flex gap="2" className="shrink-0" wrap="wrap">
                     <Button
                       size="1"
                       variant="soft"
