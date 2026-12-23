@@ -80,6 +80,15 @@
       "export": "ConversationService",
       "test": "api/app/modules/conversation/tests/test_conversation.py",
       "testNeedle": "test_chat_in_conversation_streaming"
+    },
+    {
+      "id": "pgvector-cache-backend",
+      "doc": "docs/limitations.md",
+      "claim": "pgvector cache backend is dense-first",
+      "source": "api/app/modules/pgvector/llm_cache_pgvector_service.py",
+      "export": "PgVectorCacheCollectionService",
+      "test": "api/app/modules/pgvector/tests/test_pgvector_cache_service.py",
+      "testNeedle": "test_query_points_rrf_is_dense_only_and_merges_branches"
     }
   ]
 }

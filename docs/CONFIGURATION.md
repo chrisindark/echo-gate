@@ -30,7 +30,9 @@ Anything not set falls back to the default in `config.py`.
 > **Boolean flags are strings.** `USE_REDIS_EXACT_MATCHING`,
 > `USE_QDRANT_EXACT_MATCHING`, and `USE_QDRANT_SEMANTIC_MATCHING` default to
 > `"false"`, so **all cache layers are off unless you set them to the literal
-> string `"true"`** (case-insensitive). `USE_FALLBACK_LLM` defaults to `"true"`.
+> string `"true"`** (case-insensitive). `USE_PGVECTOR_EXACT_MATCHING` /
+> `USE_PGVECTOR_SEMANTIC_MATCHING` govern the pgvector backend and inherit the
+> matching `USE_QDRANT_*` flag when unset. `USE_FALLBACK_LLM` defaults to `"true"`.
 
 ## Cache mode
 
@@ -42,7 +44,7 @@ Anything not set falls back to the default in `config.py`.
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `disabled` | No cache reads, no cache writes. Every request hits the provider.                                                                                                                                  |
 | `shadow`   | Requests hit the provider; a background task replays the full pipeline, logs what _would_ have happened to `shadow_cache_evaluations`, and still writes embeddings + responses to warm the corpus. |
-| `active`   | Normal serving path: Redis exact → Qdrant exact → semantic, per the `USE_*` flags, with background cache writes.                                                                                   |
+| `active`   | Normal serving path: Redis exact → vector-cache exact → semantic (`CACHE_BACKEND=qdrant` default, `pgvector` dense-only alternative), per the `USE_*` flags, with background cache writes. |
 
 Resolution rules (`api/app/core/config.py`):
 
@@ -71,7 +73,8 @@ generated [`ENV_VARS.md`](ENV_VARS.md) or the annotated `api/app/.env.example`.
 | `DATABASE_URL_READ`                                              | Read connection; defaults to `DATABASE_URL`.                                                                                 |
 | `MIGRATION_DATABASE_URL`                                         | Owner credentials, read **only by Alembic**, never by the app.                                                               |
 | `DB_APP_ROLE` / `DB_APP_PASSWORD`                                | Role the baseline migration provisions.                                                                                      |
-| `REDIS_URL`, `QDRANT_URL`, `QDRANT_API_KEY`                      | Cache backends.                                                                                                              |
+| `CACHE_BACKEND`                                                  | `qdrant` (default, reference) or `pgvector` (opt-in, dense-first; shares Postgres and needs the `vector` extension).         |
+| `REDIS_URL`, `QDRANT_URL`, `QDRANT_API_KEY`                      | Redis and Qdrant cache backends (Qdrant when `CACHE_BACKEND=qdrant`).                                                       |
 | `QDRANT_COLLECTION_NAME`                                         | Default `embeddings_multivector`. Point at a migrated collection (`..._v2`) and restart to complete an embedding-model swap. |
 | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`                     | Default Redis DB 1.                                                                                                          |
 | `SUPABASE_URL`, `SUPABASE_AUTH_ENABLED`, `SUPABASE_JWT_AUDIENCE` | Optional Supabase auth and user-key surface. Disabled by default.                                                            |
@@ -167,12 +170,34 @@ provider call.
 | Variable                              | Default    | Why it matters                                                             |
 | ------------------------------------- | ---------- | -------------------------------------------------------------------------- |
 | `QDRANT_DENSE_SEARCH_HIGH_THRESHOLD`  | `0.98`     | Dense score at/above which the fast path serves immediately.               |
-| `QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD` | `0.33`     | Minimum RRF score to be reranked.                                          |
+| `QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD` | `0.33`     | Minimum RRF score to be reranked (Qdrant hybrid).                          |
 | `QDRANT_SEARCH_LIMIT`                 | `10`       | Candidate pool for the RRF query.                                          |
+| `PGVECTOR_DENSE_SEARCH_HIGH_THRESHOLD`| `0.98`     | pgvector equivalent of the dense fast-path cosine gate.                    |
+| `PGVECTOR_SEMANTIC_MIN_SCORE`         | `0.33`     | pgvector dense-only candidate floor feeding the reranker.                  |
+| `PGVECTOR_SEARCH_LIMIT`               | `10`       | pgvector dense candidate pool for semantic search.                         |
+| `PGVECTOR_HNSW_M`, `PGVECTOR_HNSW_EF_CONSTRUCTION` | `16`, `64` | HNSW index parameters read by the migration.                  |
 | `CACHE_CONFIDENCE_THRESHOLDS`         | per intent | JSON map of intent → `{high, moderate}` acceptance thresholds (0.85–0.98). |
 | `INTENT_TTL_SECONDS`                  | per intent | JSON map of intent → TTL seconds.                                          |
 
 `time_sensitivity >= 0.9` or intent `finance_market` is never cached.
+
+**pgvector backend (opt-in).** Set `CACHE_BACKEND=pgvector` (and enable the
+same `USE_QDRANT_*` layer flags or their `USE_PGVECTOR_*` equivalents). Run
+Alembic as the owner/superuser so migration `f3b4c5d6e7f8` can
+`CREATE EXTENSION vector` and create the `llm_cache_vectors` table; use a
+pgvector-enabled Postgres image (the bundled compose files use
+`pgvector/pgvector:pg16`). Phase 1 is dense-first: there is no sparse BM25/RRF,
+and the same `PYTHON_ENV`/`CACHE_MODE`/retention knobs apply. See
+[`limitations.md`](limitations.md).
+
+**pgvector backend (opt-in).** Set `CACHE_BACKEND=pgvector` (and enable the
+same `USE_QDRANT_*` layer flags or their `USE_PGVECTOR_*` equivalents). Run
+Alembic as the owner/superuser so migration `f3b4c5d6e7f8` can
+`CREATE EXTENSION vector` and create the `llm_cache_vectors` table; use a
+pgvector-enabled Postgres image (the bundled compose files use
+`pgvector/pgvector:pg16`). Phase 1 is dense-first: there is no sparse BM25/RRF,
+and the same `PYTHON_ENV`/`CACHE_MODE`/retention knobs apply. See
+[`limitations.md`](limitations.md).
 
 ### Zero-retention, PII scrubbing, and guardrails
 

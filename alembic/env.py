@@ -12,6 +12,7 @@ from app.modules.conversation.conversation_model import Conversation, Message
 from app.modules.gateway_requests.gateway_requests_model import GatewayRequestLog
 from app.modules.llm_quota.llm_quota_model import LlmQuotaRule
 from app.modules.llm_usage.llm_usage_model import LlmUsageLog
+from app.modules.pgvector.pgvector_cache_model import LlmCacheVector
 from app.modules.tenant_policy.tenant_policy_model import TenantPrivacyPolicy
 
 # this is the Alembic Config object, which provides
@@ -50,6 +51,7 @@ models = [
     ApiKey,
     AdminApiKey,
     TenantPrivacyPolicy,
+    LlmCacheVector,
 ]
 config.set_main_option("sqlalchemy.url", MIGRATION_DATABASE_URL)
 target_metadata = Base.metadata

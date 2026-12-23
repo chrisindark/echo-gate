@@ -116,7 +116,21 @@ async def check_redis() -> bool | None:
 
 
 async def check_vector_db() -> bool | None:
-    """Qdrant vector database probe with strict 1s timeout; ``None`` when disabled."""
+    """Vector cache probe with strict 1s timeout; ``None`` when disabled."""
+    if config.CACHE_BACKEND == "pgvector":
+        if not config.pgvector_cache_enabled:
+            return None
+        try:
+            cache_service = DependencyContainer.get_llm_cache_collection_service()
+            ok = await asyncio.wait_for(
+                asyncio.to_thread(cache_service.ping),
+                timeout=PROBE_TIMEOUT_SECONDS,
+            )
+            return bool(ok)
+        except Exception as e:
+            logger.error("Health check failed for Vector DB (pgvector): %s", e)
+            return False
+
     if not config.qdrant_cache_enabled:
         return None
     try:

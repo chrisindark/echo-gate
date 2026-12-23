@@ -6,6 +6,12 @@ from typing import Any
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
 
+from app.core.cache_backend import (
+    CacheFieldEmpty,
+    CacheFieldMatch,
+    CacheFieldRange,
+    CacheFilter,
+)
 from app.core.config import config
 from app.core.degradation import mark_cache_degraded
 from app.core.logger import log_latency
@@ -19,6 +25,47 @@ logger = logging.getLogger(__name__)
 # destructive: bound how many points one request may delete and require the
 # caller to narrow the filter rather than sweeping the whole collection.
 MAX_BULK_EVICT_POINTS = 10_000
+
+
+def _to_qdrant_condition(condition: Any) -> Any:
+    if isinstance(condition, CacheFieldMatch):
+        return models.FieldCondition(
+            key=condition.key, match=models.MatchValue(value=condition.value)
+        )
+    if isinstance(condition, CacheFieldRange):
+        bounds = {
+            name: getattr(condition, name)
+            for name in ("lt", "lte", "gt", "gte")
+            if getattr(condition, name) is not None
+        }
+        return models.FieldCondition(key=condition.key, range=models.Range(**bounds))
+    if isinstance(condition, CacheFieldEmpty):
+        return models.IsEmptyCondition(is_empty=models.PayloadField(key=condition.key))
+    if isinstance(condition, CacheFilter):
+        return _to_qdrant_filter(condition)
+    raise ValueError(f"Unsupported cache filter condition: {condition!r}")
+
+
+def _to_qdrant_filter(query_filter: Any) -> models.Filter | None:
+    """Translate the backend-neutral filter AST into a Qdrant ``Filter``.
+
+    Qdrant ``models.Filter`` values are passed through unchanged so existing
+    callers/tests that already speak Qdrant keep working.
+    """
+    if query_filter is None or isinstance(query_filter, models.Filter):
+        return query_filter
+    if isinstance(query_filter, CacheFilter):
+        return models.Filter(
+            must=[_to_qdrant_condition(condition) for condition in query_filter.must]
+            or None,
+            should=[
+                _to_qdrant_condition(condition) for condition in query_filter.should
+            ]
+            or None,
+        )
+    if isinstance(query_filter, (CacheFieldMatch, CacheFieldRange, CacheFieldEmpty)):
+        return models.Filter(must=[_to_qdrant_condition(query_filter)])
+    raise ValueError(f"Unsupported cache filter: {query_filter!r}")
 
 
 def build_payload_filter(
@@ -48,6 +95,21 @@ class LlmCacheCollectionService:
     Manages the 'embeddings_multivector' collection schema, hybrid dense/sparse search,
     exact hash lookups, and TTL-based vector expirations.
     """
+
+    backend_name = "qdrant"
+    supports_hybrid = True
+
+    @property
+    def dense_high_threshold(self) -> float:
+        return float(config.QDRANT_DENSE_SEARCH_HIGH_THRESHOLD)
+
+    @property
+    def semantic_candidate_threshold(self) -> float:
+        return float(config.QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD)
+
+    @property
+    def search_limit(self) -> int:
+        return int(config.QDRANT_SEARCH_LIMIT)
 
     def __init__(
         self,
@@ -378,7 +440,7 @@ class LlmCacheCollectionService:
         user_prompt_vector: list[float] | None = None,
         user_prompt_sparse: dict[str, list] | None = None,
         filter_payload: dict[str, Any] | None = None,
-        query_filter: models.Filter | None = None,
+        query_filter: CacheFilter | models.Filter | None = None,
         limit: int = 10,
         score_threshold: float | None = None,
         prefetch_score_threshold: float | None = None,
@@ -394,6 +456,7 @@ class LlmCacheCollectionService:
         try:
             if filter_payload and not query_filter:
                 query_filter = build_payload_filter(filter_payload)
+            query_filter = _to_qdrant_filter(query_filter)
 
             prefetch = []
 
@@ -474,13 +537,14 @@ class LlmCacheCollectionService:
         vector: list[float] | None = None,
         using: str | None = None,
         filter_payload: dict[str, Any] | None = None,
-        query_filter: models.Filter | None = None,
+        query_filter: CacheFilter | models.Filter | None = None,
         limit: int = 10,
         score_threshold: float | None = None,
     ) -> list[dict[str, Any]]:
         try:
             if filter_payload and not query_filter:
                 query_filter = build_payload_filter(filter_payload)
+            query_filter = _to_qdrant_filter(query_filter)
 
             results = self.client_service.query_points(
                 collection_name=self.collection_name,

@@ -267,6 +267,7 @@ RLS is then enabled per table. Every policy begins with
 | `shadow_cache_evaluations`           | **Tenant:** same shape as `gateway_requests`; shadow rows inherit the request's tenant context from the background task.  |
 | `cache_evaluations`                  | **Tenant:** same shape as `gateway_requests`; trusted calibration jobs use the system RLS context to read across tenants. |
 | `llm_quota_rules`                    | **Quota:** visible when `tenant_id IS NULL` **or** matches the current tenant.                                            |
+| `llm_cache_vectors` (pgvector mode)  | **Global-or-tenant:** visible when `tenant_id IS NULL` (shared `GLOBAL` scope) **or** matches the current tenant; trusted admin/erasure/eviction paths use system context. |
 | `conversations`, `messages`          | **User:** visible when tenant matches and `app.current_user = ''` **or** `user_id` matches.                               |
 | `api_keys`, `admin_api_keys`         | **No RLS** by design; key resolution happens before a tenant context exists.                                              |
 | `admin_audit_log`                    | **Global, append-only:** permissive policy for the app role, which holds only `SELECT`/`INSERT` grants; reads gated by the `audit:read` scope. |
@@ -278,6 +279,13 @@ all comparisons `NULL` (fail-closed). New rows are stamped with the active
 tenant/user when left unset.
 
 ---
+
+## Vector cache collections
+
+`CACHE_BACKEND` selects the vector cache backend: `qdrant` (default, reference)
+or `pgvector` (opt-in, dense-first; ADR 0004). Both implement the
+`app/core/cache_backend.py` port and share the same payload/scope/retention
+semantics.
 
 ## Qdrant cache collection
 
@@ -344,6 +352,19 @@ maximum allowed scope.
 `delete_expired()` removes points whose `expires_at < now`. It is scheduled via
 Celery Beat (`delete_expired_vectors`). Exact and semantic reads also filter on
 `expires_at >= now`.
+
+## pgvector cache table (optional)
+
+Migration `f3b4c5d6e7f8` creates the `vector` extension and
+`llm_cache_vectors`. It mirrors the Qdrant payload as typed columns plus three
+`vector(INFERENCE_EMBEDDING_DIM)` columns (`prompt_embedding`,
+`system_prompt_embedding`, `user_prompt_embedding`) with HNSW cosine indexes and
+a unique `exact_hash` index. `upsert` is `INSERT ... ON CONFLICT (exact_hash) DO
+UPDATE`; exact hit, dense fast path, dense-only candidate search, record-hit,
+tenant purge, and value-aware eviction are implemented in
+`app/modules/pgvector/llm_cache_pgvector_service.py`. Sparse BM25/RRF is not
+stored (dense-first Phase 1). The table is tenant-RLS protected with shared
+`tenant_id IS NULL` rows representing `GLOBAL` scope.
 
 ### Constants (`app/core/constants.py`)
 

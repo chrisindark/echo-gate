@@ -14,12 +14,13 @@ from typing import Any
 
 from fastapi import HTTPException
 
-try:
-    from qdrant_client.http import models
-except Exception:  # pragma: no cover - lightweight deployments
-    models = None
-
 from app.core.bulkhead import BulkheadLimitExceededException, bulkhead_manager
+from app.core.cache_backend import (
+    CacheFieldEmpty,
+    CacheFieldMatch,
+    CacheFieldRange,
+    CacheFilter,
+)
 from app.core.circuit_breaker import (
     CircuitBreakerOpenException,
     circuit_breaker_registry,
@@ -190,6 +191,14 @@ except Exception:  # pragma: no cover - lightweight deployments
     JudgeService = None
 
 logger = logging.getLogger(__name__)
+
+
+def _backend_numeric_attr(backend: Any, name: str, default: float) -> float:
+    """Read a numeric backend knob, ignoring MagicMock/None test doubles."""
+    value = getattr(backend, name, None)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return float(default)
 
 
 def is_mock_response(response: ChatCompletionResponse | None) -> bool:
@@ -1427,143 +1436,89 @@ class LlmRouterService:
             }
 
             must_conditions = [
-                models.FieldCondition(
-                    key="prompt_version", match=models.MatchValue(value=prompt_version)
-                ),
-                models.FieldCondition(
-                    key="model", match=models.MatchValue(value=request.model)
-                ),
-                models.FieldCondition(
-                    key="embedding_model",
-                    match=models.MatchValue(value=embedding_model_name),
-                ),
-                models.FieldCondition(
-                    key="embedding_version",
-                    match=models.MatchValue(value=embedding_version),
-                ),
-                models.FieldCondition(
-                    key="cacheable", match=models.MatchValue(value=True)
-                ),
-                models.FieldCondition(
-                    key="cache_key_version",
-                    match=models.MatchValue(value=cache_key_version),
-                ),
-                models.FieldCondition(key="expires_at", range=models.Range(gte=now)),
+                CacheFieldMatch(key="prompt_version", value=prompt_version),
+                CacheFieldMatch(key="model", value=request.model),
+                CacheFieldMatch(key="embedding_model", value=embedding_model_name),
+                CacheFieldMatch(key="embedding_version", value=embedding_version),
+                CacheFieldMatch(key="cacheable", value=True),
+                CacheFieldMatch(key="cache_key_version", value=cache_key_version),
+                CacheFieldRange(key="expires_at", gte=now),
             ]
 
             if request.response_format:
                 rf_str = json.dumps(request.response_format, sort_keys=True)
                 rf_hash = hashlib.sha256(rf_str.encode()).hexdigest()
                 must_conditions.append(
-                    models.FieldCondition(
-                        key="response_format_hash",
-                        match=models.MatchValue(value=rf_hash),
-                    )
+                    CacheFieldMatch(key="response_format_hash", value=rf_hash)
                 )
             else:
-                must_conditions.append(
-                    models.IsEmptyCondition(
-                        is_empty=models.PayloadField(key="response_format_hash")
-                    )
-                )
+                must_conditions.append(CacheFieldEmpty(key="response_format_hash"))
 
             if request.stop:
                 stop_str = json.dumps(request.stop, sort_keys=True)
                 stop_hash = hashlib.sha256(stop_str.encode()).hexdigest()
                 must_conditions.append(
-                    models.FieldCondition(
-                        key="stop_hash",
-                        match=models.MatchValue(value=stop_hash),
-                    )
+                    CacheFieldMatch(key="stop_hash", value=stop_hash)
                 )
             else:
-                must_conditions.append(
-                    models.IsEmptyCondition(
-                        is_empty=models.PayloadField(key="stop_hash")
-                    )
-                )
+                must_conditions.append(CacheFieldEmpty(key="stop_hash"))
 
             if request.max_tokens is not None:
                 must_conditions.append(
-                    models.FieldCondition(
-                        key="completion_tokens",
-                        range=models.Range(lte=request.max_tokens),
-                    )
+                    CacheFieldRange(key="completion_tokens", lte=request.max_tokens)
                 )
 
             should_conditions = [
-                models.FieldCondition(
-                    key="scope",
-                    match=models.MatchValue(value=CacheScope.GLOBAL.value),
-                )
+                CacheFieldMatch(key="scope", value=CacheScope.GLOBAL.value)
             ]
 
             if tenant_id:
                 should_conditions.append(
-                    models.Filter(
-                        must=[
-                            models.FieldCondition(
-                                key="scope",
-                                match=models.MatchValue(value=CacheScope.TENANT.value),
-                            ),
-                            models.FieldCondition(
-                                key="tenant_id",
-                                match=models.MatchValue(value=tenant_id),
-                            ),
-                        ]
+                    CacheFilter(
+                        must=(
+                            CacheFieldMatch(key="scope", value=CacheScope.TENANT.value),
+                            CacheFieldMatch(key="tenant_id", value=tenant_id),
+                        )
                     )
                 )
             if user_id:
                 should_conditions.append(
-                    models.Filter(
-                        must=[
-                            models.FieldCondition(
-                                key="scope",
-                                match=models.MatchValue(value=CacheScope.USER.value),
-                            ),
-                            models.FieldCondition(
-                                key="user_id",
-                                match=models.MatchValue(value=user_id),
-                            ),
-                        ]
+                    CacheFilter(
+                        must=(
+                            CacheFieldMatch(key="scope", value=CacheScope.USER.value),
+                            CacheFieldMatch(key="user_id", value=user_id),
+                        )
                     )
                 )
             if session_id:
                 should_conditions.append(
-                    models.Filter(
-                        must=[
-                            models.FieldCondition(
-                                key="scope",
-                                match=models.MatchValue(value=CacheScope.SESSION.value),
+                    CacheFilter(
+                        must=(
+                            CacheFieldMatch(
+                                key="scope", value=CacheScope.SESSION.value
                             ),
-                            models.FieldCondition(
-                                key="session_id",
-                                match=models.MatchValue(value=session_id),
-                            ),
-                        ]
+                            CacheFieldMatch(key="session_id", value=session_id),
+                        )
                     )
                 )
             if conversation_id:
                 should_conditions.append(
-                    models.Filter(
-                        must=[
-                            models.FieldCondition(
+                    CacheFilter(
+                        must=(
+                            CacheFieldMatch(
                                 key="scope",
-                                match=models.MatchValue(
-                                    value=CacheScope.CONVERSATION.value
-                                ),
+                                value=CacheScope.CONVERSATION.value,
                             ),
-                            models.FieldCondition(
-                                key="conversation_id",
-                                match=models.MatchValue(value=conversation_id),
+                            CacheFieldMatch(
+                                key="conversation_id", value=conversation_id
                             ),
-                        ]
+                        )
                     )
                 )
 
-            query_filter = models.Filter(
-                must=must_conditions,
-                should=should_conditions,
+            query_filter = CacheFilter(
+                must=tuple(must_conditions),
+                should=tuple(should_conditions),
             )
 
             if prompt_vector:
@@ -1588,10 +1543,12 @@ class LlmRouterService:
                             f"Semantic match ID: {match['id']}, Score: {match['score']}, Prompt: {match['payload'].get('prompt', '')}"
                         )
                     top_dense_match = dense_matches[0]
-                    if (
-                        top_dense_match["score"]
-                        >= config.QDRANT_DENSE_SEARCH_HIGH_THRESHOLD
-                    ):
+                    dense_threshold = _backend_numeric_attr(
+                        self.llm_cache_service,
+                        "dense_high_threshold",
+                        config.QDRANT_DENSE_SEARCH_HIGH_THRESHOLD,
+                    )
+                    if top_dense_match["score"] >= dense_threshold:
                         logger.info(
                             f"Fast path bypass triggered with dense score {top_dense_match['score']}"
                         )
@@ -1653,6 +1610,13 @@ class LlmRouterService:
                         return result
 
             t_rrf_start = time.perf_counter()
+            search_limit = int(
+                _backend_numeric_attr(
+                    self.llm_cache_service,
+                    "search_limit",
+                    config.QDRANT_SEARCH_LIMIT,
+                )
+            )
             matches = await asyncio.to_thread(
                 self.llm_cache_service.query_points_rrf,
                 system_prompt_vector=system_vector,
@@ -1661,7 +1625,7 @@ class LlmRouterService:
                 user_prompt_sparse=user_sparse,
                 filter_payload=None,
                 query_filter=query_filter,
-                limit=config.QDRANT_SEARCH_LIMIT,
+                limit=search_limit,
             )
             t_rrf_end = time.perf_counter()
             breakdown["qdrant_rrf_ms"] = round((t_rrf_end - t_rrf_start) * 1000, 2)
@@ -1676,10 +1640,13 @@ class LlmRouterService:
                     logger.info(
                         f"Semantic match ID: {match['id']}, Score: {match['score']}, Prompt: {match['payload'].get('prompt', '')}"
                     )
+                semantic_threshold = _backend_numeric_attr(
+                    self.llm_cache_service,
+                    "semantic_candidate_threshold",
+                    config.QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD,
+                )
                 eligible_matches = [
-                    match
-                    for match in matches
-                    if match["score"] >= config.QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD
+                    match for match in matches if match["score"] >= semantic_threshold
                 ]
                 result["eligible_matches"] = eligible_matches
 
@@ -1821,7 +1788,7 @@ class LlmRouterService:
                             result["miss_cache_info"] = base_cache_info
                         else:
                             logger.info(
-                                f"Serving response from Qdrant semantic search query with threshold {config.QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD}, score {matched_score}, rerank_score {rerank_score}."
+                                f"Serving response from vector semantic search query with threshold {semantic_threshold}, score {matched_score}, rerank_score {rerank_score}."
                             )
                             cache_info = {
                                 "matched": True,

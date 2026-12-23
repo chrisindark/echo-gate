@@ -2,6 +2,7 @@ import logging
 
 from app.core.config import config
 from app.core.database import SessionLocal, SessionLocalRead
+from app.core.storage import default_factory
 from app.modules.api_keys.api_keys_service import get_api_key_service
 from app.modules.cache_audit.cache_audit_service import CacheAuditService
 from app.modules.cache_audit.calibration_service import IntentCalibrationService
@@ -72,6 +73,7 @@ class DependencyContainer:
         validate_kek()
         redis_cache = config.redis_cache_enabled
         qdrant_cache = config.qdrant_cache_enabled
+        vector_cache = config.vector_cache_enabled
         inference_cache = config.inference_cache_enabled
         shadow_cache = config.shadow_cache_enabled
         cache_audit = config.cache_audit_enabled
@@ -88,6 +90,7 @@ class DependencyContainer:
 
         if qdrant_cache:
             cls.get_qdrant_client_service()
+        if vector_cache:
             cache_service = cls.get_llm_cache_collection_service()
             await cache_service.ensure_indexes_async()
             await cls.get_intent_classifier_service()
@@ -179,16 +182,16 @@ class DependencyContainer:
     @classmethod
     def get_qdrant_client_service(cls) -> QdrantClientService:
         if cls._qdrant_client_service is None:
-            cls._qdrant_client_service = QdrantClientService(
+            cls._qdrant_client_service = default_factory().qdrant(
                 url=config.QDRANT_URL, api_key=config.QDRANT_API_KEY
             )
         return cls._qdrant_client_service
 
     @classmethod
-    def get_llm_cache_collection_service(cls) -> LlmCacheCollectionService:
+    def get_llm_cache_collection_service(cls):
         if cls._llm_cache_collection_service is None:
-            cls._llm_cache_collection_service = LlmCacheCollectionService(
-                client_service=cls.get_qdrant_client_service(),
+            cls._llm_cache_collection_service = default_factory().cache_backend(
+                backend=config.CACHE_BACKEND,
                 collection_name=config.QDRANT_COLLECTION_NAME,
                 vector_size=config.INFERENCE_EMBEDDING_DIM,
             )
@@ -235,7 +238,7 @@ class DependencyContainer:
     async def get_llm_router_service(cls) -> LlmRouterService:
         if cls._llm_router_service is None:
             redis_cache = config.redis_cache_enabled
-            qdrant_cache = config.qdrant_cache_enabled
+            vector_cache = config.vector_cache_enabled
             inference_cache = config.inference_cache_enabled
             shadow_cache = config.shadow_cache_enabled
             cache_audit = config.cache_audit_enabled
@@ -245,7 +248,7 @@ class DependencyContainer:
                     cls.get_embedding_service() if inference_cache else None
                 ),
                 llm_cache_service=(
-                    cls.get_llm_cache_collection_service() if qdrant_cache else None
+                    cls.get_llm_cache_collection_service() if vector_cache else None
                 ),
                 redis_service=(
                     await cls.get_redis_service(ping=False) if redis_cache else None
@@ -254,11 +257,11 @@ class DependencyContainer:
                     cls.get_reranker_service() if inference_cache else None
                 ),
                 intent_classifier_service=(
-                    await cls.get_intent_classifier_service() if qdrant_cache else None
+                    await cls.get_intent_classifier_service() if vector_cache else None
                 ),
                 entity_extractor_service=(
                     cls.get_entity_extractor_service()
-                    if (qdrant_cache or shadow_cache)
+                    if (vector_cache or shadow_cache)
                     else None
                 ),
                 llm_usage_service=cls.get_llm_usage_service(),

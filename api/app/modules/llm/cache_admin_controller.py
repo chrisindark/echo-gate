@@ -15,6 +15,7 @@ from app.core.config import config
 from app.core.dependencies import get_llm_router_service
 from app.core.guards import require_admin_scope
 from app.core.responses import BaseAPIResponse
+from app.core.rls import system_rls_context
 from app.modules.admin.admin_api_keys_service import AdminKeyIdentity
 from app.modules.chat.chat_schema import ChatCompletionRequest, ChatCompletionResponse
 from app.modules.inference.inference_client import InferenceUnavailable
@@ -252,7 +253,10 @@ async def warmup_cache(
                 logger.exception(f"Cache warmup failed for model {item.request.model}")
                 return False
 
-    results = await asyncio.gather(*(_warm_item(item) for item in body.items))
+    # Admin warmup is cross-tenant operator tooling: its writes may target any
+    # tenant, so the RLS session must run in trusted system context.
+    with system_rls_context():
+        results = await asyncio.gather(*(_warm_item(item) for item in body.items))
     succeeded = sum(1 for ok in results if ok)
 
     logger.info(
@@ -384,19 +388,22 @@ async def search_cache(
 
     if body.mode == "exact":
         try:
-            matches = await asyncio.to_thread(
-                collection.search_by_exact_hash,
-                (body.exact_hash or "").strip(),
-                filter_payload or None,
-                body.limit,
-            )
+            with system_rls_context():
+                matches = await asyncio.to_thread(
+                    collection.search_by_exact_hash,
+                    (body.exact_hash or "").strip(),
+                    filter_payload or None,
+                    body.limit,
+                )
         except Exception:
             logger.exception("Exact-hash cache search failed")
             raise HTTPException(
                 status_code=503, detail="Qdrant exact-hash search failed"
             ) from None
     else:
-        matches = await _semantic_matches(router, body, filter_payload)
+        # Cross-tenant operator lookup: RLS must not hide other tenants' rows.
+        with system_rls_context():
+            matches = await _semantic_matches(router, body, filter_payload)
 
     audits = await _latest_audits(router, [match.get("id") for match in matches])
     hits = [_hit_from_match(match, audits.get(match.get("id"))) for match in matches]
@@ -431,7 +438,8 @@ async def evict_cache_entry(
             status_code=503, detail="Qdrant cache service is unavailable"
         )
 
-    qdrant_deleted = await asyncio.to_thread(collection.delete_point, point_id)
+    with system_rls_context():
+        qdrant_deleted = await asyncio.to_thread(collection.delete_point, point_id)
 
     redis_deleted: bool | None = None
     if exact_hash and router.redis_service is not None:
@@ -497,17 +505,18 @@ async def bulk_evict_cache(
     }
 
     try:
-        plan = await asyncio.to_thread(
-            collection.bulk_evict,
-            intent=body.intent,
-            model=body.model,
-            scope=body.scope,
-            tenant_id=body.tenant_id,
-            older_than_days=body.older_than_days,
-            expired_only=body.expired_only,
-            limit=body.limit,
-            dry_run=body.dry_run,
-        )
+        with system_rls_context():
+            plan = await asyncio.to_thread(
+                collection.bulk_evict,
+                intent=body.intent,
+                model=body.model,
+                scope=body.scope,
+                tenant_id=body.tenant_id,
+                older_than_days=body.older_than_days,
+                expired_only=body.expired_only,
+                limit=body.limit,
+                dry_run=body.dry_run,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:

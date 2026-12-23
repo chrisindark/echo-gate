@@ -1,7 +1,8 @@
 # ADR 0004: Optional pgvector Cache Backend (dense-first)
 
 ## Status
-Proposed (2026-11-20) — tracked for development; not yet implemented.
+Accepted (2026-11-20) — Phase 1 implemented 2026-12-23 (dense-first backend,
+port/seam, schema, docs). Hybrid parity remains deferred per ROADMAP Phase 9.
 Tracking: [`docs/ROADMAP.md` Phase 9](../ROADMAP.md#phase-9--cache-backend-portability-pgvector-dense-first)
 (this ADR records the decision; the roadmap holds the checkboxes).
 

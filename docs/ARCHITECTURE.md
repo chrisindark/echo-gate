@@ -16,7 +16,8 @@ the chat playground, trace explorer, and analytics dashboards.
 | Embeddings             | `api/app/modules/embedding/embedding_service.py`                                                                        | Dense embeddings (via `inference-platform/` over HTTP) and sparse lexical embeddings (BM25, still local — see the inference platform section for why).                                        |
 | Inference platform     | `api/app/modules/inference/inference_client.py`                                                                         | HTTP client for the shared model server: embeddings, reranking, relevance, NLI. Fail-open; owns role routing and error classification.                                                        |
 | Redis cache            | `api/app/modules/redis/redis_service.py`                                                                                | Exact-match cache and quota counters.                                                                                                                                                         |
-| Qdrant cache           | `api/app/modules/qdrant/llm_cache_collection_service.py`                                                                | Vector cache collection `embeddings_multivector`: upsert, exact search, dense search, hybrid RRF search, expiry deletion.                                                                     |
+| Qdrant cache           | `api/app/modules/qdrant/llm_cache_collection_service.py`                                                                | Default vector cache collection `embeddings_multivector`: upsert, exact search, dense search, hybrid RRF search, expiry deletion.                                                             |
+| pgvector cache (opt-in)| `api/app/modules/pgvector/llm_cache_pgvector_service.py`                                                                | Dense-first alternative selected by `CACHE_BACKEND=pgvector`: exact hash, dense fast path + dense candidate search, upsert, retention/eviction. No sparse BM25/RRF (ADR 0004 Phase 1).        |
 | Intent + entities      | `api/app/modules/intent_classifier/`                                                                                    | LLM-based intent classification and regex-based entity extraction; scope/TTL decisions.                                                                                                       |
 | Reranking/verification | `api/app/modules/reranking/reranker_service.py`, `api/app/modules/llm/cache_confidence.py`, `api/app/modules/verifier/` | Cross-encoder rerank, confidence gate, and the async judge/cross-encoder evaluators.                                                                                                          |
 | Relational store       | `api/app/core/database.py`, `api/app/modules/*/*_model.py`, `alembic/`                                                  | SQLAlchemy models on PostgreSQL with Row-Level Security.                                                                                                                                      |
@@ -52,6 +53,7 @@ api/app/
     inference/                HTTP client for the shared inference platform
     redis/                    Redis client wrapper
     qdrant/                   Qdrant client, cache collection service, controller, schema, tasks
+    pgvector/                 Optional pgvector cache service + SQLAlchemy model (dense-first, ADR 0004)
     intent_classifier/        intent LLM service, regex entity extractor, intent schema
     reranking/                cross-encoder reranker
     verifier/                 cross-encoder + judge + instruction verifier, controller
@@ -106,24 +108,31 @@ flag; see [Shadow cache mode](#shadow-cache-mode):
    over every request field that affects the answer (service, model, temperature,
    messages, tools, `response_format`, `stop`, `max_tokens`, penalties, scope IDs).
    Skipped entirely when `USE_REDIS_EXACT_MATCHING` is not `"true"`.
-2. **Qdrant exact match** — `_get_qdrant_exact_match`. Persistent secondary exact
-   cache. On hit it warms Redis with the remaining TTL. Controlled by
-   `USE_QDRANT_EXACT_MATCHING`.
+2. **Vector-cache exact match** — `_get_qdrant_exact_match` (name kept for
+   compatibility) against the selected backend (`CACHE_BACKEND=qdrant` default,
+   `pgvector` opt-in). Persistent secondary exact cache. On hit it warms Redis with
+   the remaining TTL. Controlled by `USE_QDRANT_EXACT_MATCHING` (or
+   `USE_PGVECTOR_EXACT_MATCHING`, which inherits the legacy flag when unset).
 3. **Semantic search** — `evaluate_semantic_cache` (only when
    `USE_QDRANT_SEMANTIC_MATCHING == "true"`). This is the involved part:
    - Generate dense embeddings for the full prompt and dense+sparse embeddings for
      the system and user segments.
-   - Apply a Qdrant filter fixing `prompt_version`, `model`, `embedding_model`,
-     `embedding_version`, `cache_key_version`, `cacheable`, non-expired
-     `expires_at`, plus optional `response_format_hash`, `stop_hash`, and
-     `completion_tokens <= max_tokens`, and the cache **scope** hierarchy
-     (`GLOBAL`, `TENANT`, `USER`, `SESSION`, `CONVERSATION`).
+   - Build a backend-neutral filter (`app/core/cache_backend.py`) fixing
+     `prompt_version`, `model`, `embedding_model`, `embedding_version`,
+     `cache_key_version`, `cacheable`, non-expired `expires_at`, plus optional
+     `response_format_hash`, `stop_hash`, and `completion_tokens <= max_tokens`,
+     and the cache **scope** hierarchy (`GLOBAL`, `TENANT`, `USER`, `SESSION`,
+     `CONVERSATION`). The active backend translates it to Qdrant filters or SQL.
    - **Fast path:** a single dense query on `prompt_embedding`. If the top score is
-     ≥ `QDRANT_DENSE_SEARCH_HIGH_THRESHOLD` (default `0.98`), return immediately and
-     warm Redis — no rerank, no intent call (`QDRANT_FAST`).
-   - **Hybrid path:** an RRF query over the system/user dense + sparse vectors. Only
-     candidates scoring ≥ `QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD` (default `0.33`)
-     become eligible.
+     ≥ the backend's dense threshold (`QDRANT_DENSE_SEARCH_HIGH_THRESHOLD` for
+     Qdrant, `PGVECTOR_DENSE_SEARCH_HIGH_THRESHOLD` for pgvector; default `0.98`),
+     return immediately and warm Redis — no rerank, no intent call (`QDRANT_FAST`).
+   - **Hybrid path:** on Qdrant, an RRF query over the system/user dense + sparse
+     vectors. On pgvector (Phase 1, dense-only), the same call runs separate
+     system/user dense candidate queries merged by max cosine similarity because
+     sparse BM25/RRF is unavailable. Only candidates scoring ≥ the backend's
+     semantic floor (`QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD` default `0.33`;
+     `PGVECTOR_SEMANTIC_MIN_SCORE` for pgvector) become eligible.
    - If there are eligible candidates, run **intent classification** (LLM) and
      **entity extraction** (regex), then **cross-encoder reranking**
      (`RerankerService`). The cross-encoder compares the request user segment to

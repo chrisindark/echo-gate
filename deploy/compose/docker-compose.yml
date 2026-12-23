@@ -45,7 +45,7 @@ services:
 
   postgres:
     profiles: ["core"]
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     expose:
       - "5432"
     environment:

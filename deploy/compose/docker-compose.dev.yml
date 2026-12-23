@@ -38,7 +38,7 @@ services:
       - echo-gate-net
 
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     expose:
       - "5432"
     environment:

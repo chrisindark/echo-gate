@@ -266,12 +266,13 @@ class TestStepByStepServiceInit(_EnvIsolatedTest):
             INFERENCE_EMBEDDING_DIM="512",
         )
         with (
-            patch("app.core.dependencies.QdrantClientService") as qdrant_cls,
-            patch("app.core.dependencies.LlmCacheCollectionService") as col_cls,
+            patch("app.core.storage.StorageFactory.qdrant") as qdrant_factory,
+            patch("app.core.storage.LlmCacheCollectionService") as col_cls,
         ):
             DependencyContainer.get_llm_cache_collection_service()
+            qdrant_factory.assert_called_once_with()
             col_cls.assert_called_once_with(
-                client_service=qdrant_cls.return_value,
+                client_service=qdrant_factory.return_value,
                 collection_name=config.QDRANT_COLLECTION_NAME,
                 vector_size=config.INFERENCE_EMBEDDING_DIM,
             )

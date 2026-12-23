@@ -7,6 +7,9 @@ logger = logging.getLogger(__name__)
 #: Valid values for ``CACHE_MODE``.
 CACHE_MODES = ("disabled", "shadow", "active")
 
+#: Valid values for ``CACHE_BACKEND`` (ADR 0004).
+CACHE_BACKENDS = ("qdrant", "pgvector")
+
 #: Hard ceiling on caller-supplied ``max_tokens`` across completion APIs.
 DEFAULT_MAX_COMPLETION_TOKENS_CAP = 2_000_000
 
@@ -419,6 +422,39 @@ class Config:
             os.getenv("QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD", "0.33")
         )
         self.QDRANT_SEARCH_LIMIT = _int_env("QDRANT_SEARCH_LIMIT", 10)
+        # Vector-cache backend selection (ADR 0004). Qdrant stays the default
+        # and reference backend; pgvector is opt-in and dense-only (no sparse
+        # BM25/RRF), sharing the primary Postgres instance.
+        cache_backend = (
+            (os.getenv("CACHE_BACKEND", "qdrant") or "qdrant").strip().lower()
+        )
+        if cache_backend not in CACHE_BACKENDS:
+            logger.warning(
+                "Unknown CACHE_BACKEND %r; expected one of %s. Falling back to qdrant.",
+                cache_backend,
+                ", ".join(CACHE_BACKENDS),
+            )
+            cache_backend = "qdrant"
+        self.CACHE_BACKEND = cache_backend
+        self._pgvector_enabled_override = _optional_bool_env("PGVECTOR_ENABLED")
+        # Unset means "inherit the legacy USE_QDRANT_* layer flags" so a
+        # deployment can switch backends without renaming every env var.
+        self._pgvector_exact_flag = os.getenv("USE_PGVECTOR_EXACT_MATCHING")
+        self._pgvector_semantic_flag = os.getenv("USE_PGVECTOR_SEMANTIC_MATCHING")
+        # Backend-specific knobs: cosine is comparable across backends, but the
+        # dense-only semantic floor is not the same quantity as a fused RRF
+        # score, so pgvector owns its own thresholds and index parameters.
+        self.PGVECTOR_DENSE_SEARCH_HIGH_THRESHOLD = _bounded_float_env(
+            "PGVECTOR_DENSE_SEARCH_HIGH_THRESHOLD", 0.98, 0.0, 1.0
+        )
+        self.PGVECTOR_SEMANTIC_MIN_SCORE = _bounded_float_env(
+            "PGVECTOR_SEMANTIC_MIN_SCORE", 0.33, 0.0, 1.0
+        )
+        self.PGVECTOR_SEARCH_LIMIT = _int_env("PGVECTOR_SEARCH_LIMIT", 10)
+        self.PGVECTOR_HNSW_M = _int_env("PGVECTOR_HNSW_M", 16)
+        self.PGVECTOR_HNSW_EF_CONSTRUCTION = _int_env(
+            "PGVECTOR_HNSW_EF_CONSTRUCTION", 64
+        )
         self.DEFAULT_CACHE_TTL_SECONDS = _int_env(
             "DEFAULT_CACHE_TTL_SECONDS", 1 * 24 * 60 * 60
         )
@@ -901,6 +937,23 @@ class Config:
         )
         return "active" if enabled else "disabled"
 
+    def _pgvector_layer_flag_enabled(self, layer: str) -> bool:
+        """Whether ``layer`` is enabled for the pgvector backend.
+
+        ``USE_PGVECTOR_*`` wins when set; otherwise the legacy ``USE_QDRANT_*``
+        flag is inherited so switching ``CACHE_BACKEND`` does not silently turn
+        the cache off.
+        """
+        explicit = (
+            self._pgvector_exact_flag
+            if layer == "qdrant_exact"
+            else self._pgvector_semantic_flag
+        )
+        if explicit is not None and explicit.strip():
+            return explicit.strip().lower() == "true"
+        flag = _CACHE_LAYER_FLAGS.get(layer)
+        return (getattr(self, flag, "false") or "").strip().lower() == "true"
+
     def cache_layer_enabled(self, layer: str) -> bool:
         """Whether ``layer`` may read from / serve out of the cache.
 
@@ -915,11 +968,11 @@ class Config:
             raise ValueError(f"Unknown cache layer: {layer!r}")
         if layer == "redis" and not self.redis_cache_enabled:
             return False
-        if (
-            layer in ("qdrant_exact", "qdrant_semantic")
-            and not self.qdrant_cache_enabled
-        ):
-            return False
+        if layer in ("qdrant_exact", "qdrant_semantic"):
+            if not self.vector_cache_enabled:
+                return False
+            if self.CACHE_BACKEND == "pgvector":
+                return self._pgvector_layer_flag_enabled(layer)
         return (getattr(self, flag, "false") or "").strip().lower() == "true"
 
     @property
@@ -954,8 +1007,37 @@ class Config:
 
     @property
     def qdrant_cache_enabled(self) -> bool:
-        """True when cache mode is enabled and Qdrant is enabled."""
-        return self.cache_enabled and self.qdrant_enabled
+        """True when cache mode, backend selection, and Qdrant are all enabled."""
+        return (
+            self.cache_enabled
+            and self.CACHE_BACKEND == "qdrant"
+            and self.qdrant_enabled
+        )
+
+    @property
+    def pgvector_enabled(self) -> bool:
+        """Whether pgvector is enabled by backend selection and env config."""
+        if self.CACHE_BACKEND != "pgvector":
+            return False
+        if not (self.DATABASE_URL or "").strip():
+            return False
+        if self._pgvector_enabled_override is not None:
+            return self._pgvector_enabled_override
+        return self._pgvector_layer_flag_enabled(
+            "qdrant_exact"
+        ) or self._pgvector_layer_flag_enabled("qdrant_semantic")
+
+    @property
+    def pgvector_cache_enabled(self) -> bool:
+        """True when cache mode is enabled and pgvector is enabled."""
+        return self.cache_enabled and self.pgvector_enabled
+
+    @property
+    def vector_cache_enabled(self) -> bool:
+        """True when the selected vector-cache backend is enabled."""
+        if self.CACHE_BACKEND == "pgvector":
+            return self.pgvector_cache_enabled
+        return self.qdrant_cache_enabled
 
     @property
     def inference_cache_enabled(self) -> bool:
@@ -978,7 +1060,7 @@ class Config:
         return (
             self.CACHE_MODE == "shadow"
             and self.SHADOW_CACHE_ENABLED
-            and (self.redis_cache_enabled or self.qdrant_cache_enabled)
+            and (self.redis_cache_enabled or self.vector_cache_enabled)
         )
 
     @property
@@ -987,7 +1069,7 @@ class Config:
         return (
             self.CACHE_MODE == "active"
             and self.CACHE_AUDIT_ENABLED
-            and self.qdrant_cache_enabled
+            and self.vector_cache_enabled
         )
 
     def surface_enabled(self, name: str) -> bool:
