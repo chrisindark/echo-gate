@@ -9,6 +9,7 @@ from app.core.database import Base
 from app.modules.gateway_requests.gateway_requests_schema import (
     EvaluationStatus,
     GatewayRequestLogCreate,
+    GatewayRequestLogResponse,
     GatewayRequestLogUpdate,
     RoutingDecision,
 )
@@ -61,6 +62,31 @@ class TestGatewayRequestsServiceUnit(unittest.TestCase):
         self.assertIsNotNone(by_hash)
         self.assertEqual(by_hash.id, created.id)
         self.assertIsNone(self.service.get_request_log_by_hash("nonexistent_hash"))
+
+    def test_response_metadata_round_trips_from_orm_object(self):
+        created = self.service.log_request(
+            self._sample_log(metadata_={"feature": "traces", "tier": "pro"})
+        )
+        response = GatewayRequestLogResponse.model_validate(created)
+        self.assertEqual(response.metadata_, {"feature": "traces", "tier": "pro"})
+        self.assertEqual(
+            response.model_dump(by_alias=True)["metadata"],
+            {"feature": "traces", "tier": "pro"},
+        )
+
+        # JSON payloads keep using the public "metadata" key.
+        from_payload = GatewayRequestLogResponse.model_validate(
+            {
+                "id": created.id,
+                "created_at": created.created_at,
+                "updated_at": created.updated_at,
+                "query_text": "hello",
+                "routing_decision": RoutingDecision.LLM,
+                "evaluation_status": EvaluationStatus.PENDING,
+                "metadata": {"source": "api"},
+            }
+        )
+        self.assertEqual(from_payload.metadata_, {"source": "api"})
 
     def test_log_request_exception_rollback(self):
         mock_session = MagicMock()

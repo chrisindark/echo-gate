@@ -55,6 +55,15 @@ export default function TracesPage() {
   const [selectedTrace, setSelectedTrace] = useState<TraceLog | null>(null);
 
   useEffect(() => {
+    if (!selectedTrace) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedTrace(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedTrace]);
+
+  useEffect(() => {
     let ignore = false;
     const load = async () => {
       try {
@@ -172,7 +181,7 @@ export default function TracesPage() {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 md:p-8 bg-background relative">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 bg-background relative">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between border-b border-border/50 pb-5">
@@ -281,7 +290,7 @@ export default function TracesPage() {
           {/* Filter Pills */}
           <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/40 text-xs">
             {/* Routing Decision */}
-            <div className="flex items-center gap-1 bg-muted/50 p-1 rounded-lg border border-border/50">
+            <div className="flex flex-wrap items-center gap-1 max-w-full bg-muted/50 p-1 rounded-lg border border-border/50">
               <span className="text-[10px] uppercase font-semibold text-muted-foreground px-1.5">
                 Route
               </span>
@@ -321,7 +330,7 @@ export default function TracesPage() {
             </div>
 
             {/* Latency / Speed */}
-            <div className="flex items-center gap-1 bg-muted/50 p-1 rounded-lg border border-border/50">
+            <div className="flex flex-wrap items-center gap-1 max-w-full bg-muted/50 p-1 rounded-lg border border-border/50">
               <span className="text-[10px] uppercase font-semibold text-muted-foreground px-1.5">
                 Speed
               </span>
@@ -353,7 +362,7 @@ export default function TracesPage() {
             </div>
 
             {/* Time Range */}
-            <div className="flex items-center gap-1 bg-muted/50 p-1 rounded-lg border border-border/50">
+            <div className="flex flex-wrap items-center gap-1 max-w-full bg-muted/50 p-1 rounded-lg border border-border/50">
               <span className="text-[10px] uppercase font-semibold text-muted-foreground px-1.5">
                 Range
               </span>
@@ -637,7 +646,7 @@ export default function TracesPage() {
           )}
 
           {/* Pagination Footer */}
-          <div className="p-3 border-t border-border/60 bg-muted/10 flex items-center justify-between text-xs text-muted-foreground">
+          <div className="p-3 border-t border-border/60 bg-muted/10 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <div>
               Showing {traces.length ? (page - 1) * pageSize + 1 : 0} to{' '}
               {Math.min(page * pageSize, total)} of {total.toLocaleString()}{' '}
@@ -650,6 +659,7 @@ export default function TracesPage() {
                 disabled={page <= 1 || loading}
                 className="p-1.5 rounded-md border border-border/60 bg-background hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Previous page"
+                aria-label="Previous page"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -661,6 +671,7 @@ export default function TracesPage() {
                 disabled={page >= totalPages || loading}
                 className="p-1.5 rounded-md border border-border/60 bg-background hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Next page"
+                aria-label="Next page"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -688,16 +699,16 @@ export default function TracesPage() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="fixed top-0 right-0 h-screen w-full sm:w-[680px] lg:w-[750px] bg-card border-l border-border shadow-2xl z-50 flex flex-col overflow-hidden"
+              className="fixed top-0 right-0 h-dvh w-full sm:w-[680px] lg:w-[750px] bg-card border-l border-border shadow-2xl z-50 flex flex-col overflow-hidden"
             >
               {/* Drawer Header */}
-              <div className="p-4 border-b border-border flex items-center justify-between shrink-0 bg-muted/20">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-primary" />
-                  <span className="font-bold text-sm text-foreground">
+              <div className="p-4 border-b border-border flex items-center justify-between gap-2 shrink-0 bg-muted/20">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Activity className="w-4 h-4 text-primary shrink-0" />
+                  <span className="font-bold text-sm text-foreground whitespace-nowrap">
                     Trace #{selectedTrace.id}
                   </span>
-                  <span className="text-xs text-muted-foreground font-mono">
+                  <span className="text-xs text-muted-foreground font-mono truncate">
                     (
                     {selectedTrace.exact_hash
                       ? selectedTrace.exact_hash.slice(0, 10) + '...'
@@ -706,7 +717,7 @@ export default function TracesPage() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <Link
                     href={`/traces/${selectedTrace.id}`}
                     className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-muted hover:bg-muted/80 text-foreground transition-colors"
@@ -716,7 +727,8 @@ export default function TracesPage() {
                   </Link>
                   <button
                     onClick={() => setSelectedTrace(null)}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                    aria-label="Close trace details"
                   >
                     <X className="w-4 h-4" />
                   </button>

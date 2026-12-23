@@ -235,7 +235,7 @@ export default function CacheExplorerPage() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 md:p-10 bg-background">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 bg-background">
       <div className="max-w-6xl mx-auto space-y-8">
         <div className="border-b border-border/60 pb-6">
           <div className="flex items-center gap-3">
@@ -252,7 +252,7 @@ export default function CacheExplorerPage() {
           </div>
         </div>
 
-        <Card size="3" className="p-6 space-y-4">
+        <Card size="3" className="p-4 sm:p-6 space-y-4">
           <Flex gap="3" wrap="wrap" align="center">
             <Select.Root value={mode} onValueChange={(v) => setMode(v as SearchMode)}>
               <Select.Trigger className="w-44" />
@@ -269,7 +269,7 @@ export default function CacheExplorerPage() {
                   ? 'Exact cache hash (SHA-256)...'
                   : 'Prompt text to match...'
               }
-              className="flex-1 min-w-[16rem]"
+              className="flex-1 min-w-0 basis-full sm:basis-auto sm:min-w-[16rem]"
               onKeyDown={(e) => e.key === 'Enter' && search()}
             />
             <Button onClick={search} disabled={loading || !adminKey || !query.trim()}>
@@ -443,7 +443,7 @@ export default function CacheExplorerPage() {
           </div>
         )}
 
-        <Card size="3" className="p-6 space-y-4">
+        <Card size="3" className="p-4 sm:p-6 space-y-4">
           <div>
             <Heading size="4">Bulk eviction</Heading>
             <Text size="1" color="gray">

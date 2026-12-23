@@ -211,10 +211,17 @@ export function ConversationSidebar({
             </div>
             <button
               onClick={onToggle}
-              title="Collapse Conversations"
+              title={isCompact ? 'Close Conversations' : 'Collapse Conversations'}
+              aria-label={
+                isCompact ? 'Close Conversations' : 'Collapse Conversations'
+              }
               className="p-2.5 md:p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
-              <PanelLeftClose className="w-4 h-4" />
+              {isCompact ? (
+                <X className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
             </button>
           </div>
 
@@ -309,19 +316,21 @@ export function ConversationSidebar({
                             {conv.title || 'New Conversation'}
                           </span>
 
-                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity shrink-0">
                             <button
                               onClick={(e) => startEditing(conv, e)}
-                              className="p-1 text-muted-foreground hover:text-foreground rounded hover:bg-background/80"
+                              className="p-1.5 text-muted-foreground hover:text-foreground rounded hover:bg-background/80 cursor-pointer"
                               title="Rename"
+                              aria-label="Rename conversation"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               onClick={(e) => confirmDelete(conv.id, e)}
                               disabled={isDeleting}
-                              className="p-1 text-muted-foreground hover:text-destructive rounded hover:bg-background/80"
+                              className="p-1.5 text-muted-foreground hover:text-destructive rounded hover:bg-background/80 cursor-pointer"
                               title="Delete"
+                              aria-label="Delete conversation"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
