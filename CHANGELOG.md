@@ -34,6 +34,13 @@ changes' entry with a `[BREAKING]` marker.
 - `api/app/.env.example` now covers every operator-settable variable (logging, `MAX_COMPLETION_TOKENS_CAP`, the `INFERENCE_CLASSIFY_URL` alias, `DEPLOYMENT_MODE`); two dead embedding keys removed, since embeddings are served by `inference-platform/`
 - `docs/DEVELOPMENT.md` documents the three doc checks and how to fix each failure
 
+## [v0.7.0] - 2026-12-23
+
+### Added
+
+- Add append-only admin audit trail recording every privileged action, with a scoped read endpoint
+- Add opt-in pgvector dense-first cache backend (CACHE_BACKEND=pgvector) for self-hosters without Qdrant
+
 ## [v0.6.0] - 2026-12-15
 
 ### Added
