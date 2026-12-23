@@ -68,6 +68,9 @@ body; body values win over headers.
 | `X-Gateway-Degradation`                                    | Response  | same                          | `none`, `fallback`, `cache_degraded`, … Error responses use `none` for `4xx` and `hard_down` for terminal `5xx`.                 |
 | `X-EchoGate-Error-Code`                                    | Response  | chat, messages                | Stable classification (`provider_rate_limit`, `provider_unavailable`, …).                                                        |
 | `X-Cache`                                                  | Response  | chat, messages                | `HIT`, `MISS`, or `BYPASS`.                                                                                                      |
+| `X-EchoGate-Provider-Resolved` / `X-EchoGate-Model-Resolved` | Response | chat, messages, conversations | Concrete provider/model that served an `auto` or alias request across buffered and streaming paths.                             |
+| `X-EchoGate-Route-Attempts`                                | Response  | chat, messages, conversations | Bounded ASCII JSON (max 8 attempts) of candidates tried, skipped reasons, upstream status, and transient signals; SSE error payloads include the same attempts. |
+| `X-EchoGate-Quota-Reason`                                  | Response  | chat, messages                | Caller-safe explanation when quota or bulkhead shedding refuses a request (e.g. RPM/TPM/concurrency).                            |
 | `X-EchoGate-Idempotency-Replay`                            | Response  | chat, messages                | `true` when the response was replayed from a stored idempotency record.                                                          |
 | `anthropic-version`                                        | Response  | messages                      | Always `2023-06-01` for Anthropic client compatibility.                                                                          |
 
@@ -205,6 +208,7 @@ they take an explicit `?tenant_id=` with an admin key.
 | `POST` | `/api/v1/qdrant/search`                                           | Dense search across tenants. Admin key with `cache:read`.                               |
 | `POST` | `/api/v1/qdrant/search/rrf`                                       | Hybrid dense + sparse RRF search. Admin key with `cache:read`.                          |
 | `POST` | `/api/v1/verifier/predict/rerank`                                 | Cross-encoder rerank of candidate strings. Admin key with `gateway:read`.               |
+| `GET`  | `/api/v1/chat/quota`                                              | Caller-scoped RPM/TPM window snapshot for the current key or anonymous bucket without incrementing counters; optional `provider`/`model` scope. |
 
 ### Admin operations
 
@@ -225,6 +229,20 @@ they take an explicit `?tenant_id=` with an admin key.
 | `POST`                 | `/api/v1/admin/retention/sweep`            | Run DB retention sweep now (also runs via Celery beat). Dry-run by default; `retention:write`.                                                                                                                |
 | `POST`                 | `/api/v1/admin/tenants/{tenant_id}/export` | Export tenant-scoped DB rows (RLS-scoped). `retention:read`.                                                                                                                                                  |
 | `POST`                 | `/api/v1/admin/tenants/{tenant_id}/erase`  | Erase tenant DB rows + Qdrant/Redis cache entries. Dry-run by default; real erase requires `confirm=true`; `retention:write`.                                                                                 |
+| `GET`/`POST`           | `/api/v1/admin/tenant-models/`             | List / allow a model for a tenant (`keys:read` / `keys:write`).                                                                                                                                               |
+| `GET`                  | `/api/v1/admin/tenant-models/effective`    | Resolve a tenant's effective `{provider: [models]}` set (`keys:read`).                                                                                                                                        |
+| `PATCH`/`DELETE`       | `/api/v1/admin/tenant-models/{tenant_id}/{service}/{model}` | Activate/deactivate or delete an allowlist row (`keys:write`).                                                                                                                                |
+| `POST`                 | `/api/v1/admin/provider-credentials/kek/rewrap` | Re-encrypt active BYOK credentials to a target KEK version (`byok:admin`); returns `rewrapped`/`skipped` counts.                                                                                         |
+
+### BYOK provider credentials (Supabase auth)
+
+These routes act on the caller's own tenant, not through `X-Admin-Key`.
+
+| Method   | Path                                     | Notes                                                      |
+| -------- | ---------------------------------------- | ---------------------------------------------------------- |
+| `GET`    | `/api/v1/user/provider-credentials`      | List credential metadata (never secrets).                  |
+| `POST`   | `/api/v1/user/provider-credentials`      | Store an encrypted provider key; returns metadata only.    |
+| `DELETE` | `/api/v1/user/provider-credentials/{credential_id}` | Revoke a tenant credential.                     |
 
 ### User keys and session (Supabase auth)
 
@@ -251,7 +269,7 @@ poetry run python -m app.scripts.create_admin_key create \
 - The plaintext (`ega_...`) is shown once; only a hash is stored.
 - Scopes are enforced per route (`cache:read`, `cache:write`, `gateway:read`,
   `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `audit:read`,
-  `retention:read`, `retention:write`, `admin:*`).
+  `retention:read`, `retention:write`, `byok:admin`, `admin:*`).
 - `admin:*` grants every scope; a narrower key must carry the route's scope.
 - An expired or revoked key is a `401`; an unscoped key is a `403`.
 
@@ -260,5 +278,8 @@ poetry run python -m app.scripts.create_admin_key create \
 `ALLOWED_MODELS` in `api/app/modules/chat/chat_schema.py` is the static allowlist;
 `ALLOWED_MODELS_JSON` extends it at runtime and `MODEL_ALIASES_JSON` maps aliases
 (`fast`, `cheap`, `quality`) to ranked `(provider, model)` pairs. A request for a
-model outside the resolved set is a `400`. `/v1/models` reports what is actually
-reachable, so prefer it over hardcoding.
+model outside the resolved set is a `400`. Tenants with an entry in
+`tenant_model_allowlist` are further restricted to their effective set: gated
+models return `403` with `allowed_models` on chat and messages, and `/v1/models`
+lists only reachable models. `/v1/models` reports what is actually reachable, so
+prefer it over hardcoding.

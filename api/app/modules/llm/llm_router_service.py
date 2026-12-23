@@ -62,6 +62,11 @@ from app.core.prompt_identity import (
 )
 from app.core.retry import execute_with_retry
 from app.core.rls import ANONYMOUS_TENANT
+from app.core.routing_diagnostics import (
+    attach_routing_diagnostics,
+    build_routing_diagnostics,
+    make_attempt,
+)
 from app.core.telemetry import (
     ECHOGATE_CACHE_HIT,
     ECHOGATE_CONVERSATION_ID,
@@ -191,6 +196,22 @@ except Exception:  # pragma: no cover - lightweight deployments
     JudgeService = None
 
 logger = logging.getLogger(__name__)
+
+
+def _upstream_attempt_fields(exc: BaseException) -> dict[str, Any]:
+    """Extract transient upstream-limit fields from a provider exception."""
+    observation = getattr(exc, "upstream_observation", None)
+    if not isinstance(observation, dict):
+        return {}
+    fields: dict[str, Any] = {}
+    retry_after = observation.get("retry_after_seconds")
+    if isinstance(retry_after, int):
+        fields["upstream_retry_after_seconds"] = retry_after
+    if observation.get("rate_limit_headers_present") or observation.get(
+        "observed_throttle"
+    ):
+        fields["upstream_limit_observed"] = True
+    return fields
 
 
 def _backend_numeric_attr(backend: Any, name: str, default: float) -> float:
@@ -534,6 +555,14 @@ class LlmRouterService:
                 tenant_max_concurrency = None
 
         last_exception: BaseException | None = None
+        attempts: list[dict[str, Any]] = []
+
+        def _diagnostics() -> dict[str, Any]:
+            return build_routing_diagnostics(
+                requested_provider=service_name,
+                requested_model=request.model,
+                attempts=attempts,
+            )
 
         for idx, candidate in enumerate(candidates):
             # 1. Timeout budget propagation check
@@ -541,10 +570,20 @@ class LlmRouterService:
                 elapsed_s = time.monotonic() - t_budget_start
                 remaining_s = (timeout_budget_ms / 1000.0) - elapsed_s
                 if remaining_s <= 0.05:
-                    raise HTTPException(
+                    attempts.append(
+                        make_attempt(
+                            service=candidate.service,
+                            model=candidate.model,
+                            outcome="skipped",
+                            reason="timeout_budget",
+                        )
+                    )
+                    exc = HTTPException(
                         status_code=504,
                         detail="Request timeout budget exceeded before upstream dispatch.",
                     )
+                    attach_routing_diagnostics(exc, _diagnostics())
+                    raise exc
                 current_timeout = min(timeout_seconds, max(0.1, remaining_s))
             else:
                 current_timeout = timeout_seconds
@@ -554,14 +593,24 @@ class LlmRouterService:
                 self._breaker_key(candidate.service, credential)
             )
             if not breaker.can_execute():
+                attempts.append(
+                    make_attempt(
+                        service=candidate.service,
+                        model=candidate.model,
+                        outcome="skipped",
+                        reason="circuit_open",
+                    )
+                )
                 logger.warning(
                     f"Circuit breaker for provider '{candidate.service}' is OPEN. Fast-skipping."
                 )
                 if idx < len(candidates) - 1:
                     continue
-                raise CircuitBreakerOpenException(
+                exc = CircuitBreakerOpenException(
                     candidate.service, breaker.remaining_recovery_time()
                 )
+                attach_routing_diagnostics(exc, _diagnostics())
+                raise exc
 
             # 3. Bulkhead acquisition & dispatch
             target_req = request.model_copy(deep=True)
@@ -595,20 +644,56 @@ class LlmRouterService:
                         resp.model if (resp and resp.model) else candidate.model
                     )
                     degradation = "none" if idx == 0 else "provider_fallback"
+                    attempts.append(
+                        make_attempt(
+                            service=candidate.service,
+                            model=used_model,
+                            outcome="success",
+                            reason="ok",
+                        )
+                    )
                     if resp:
                         resp._degradation_state = degradation
+                        resp._routing_diagnostics = _diagnostics()
+                        resp._resolved_provider = candidate.service
+                        resp._resolved_model = used_model
                     return resp, candidate.service, used_model
             except BulkheadLimitExceededException as bhe:
                 last_exception = bhe
+                attempts.append(
+                    make_attempt(
+                        service=candidate.service,
+                        model=candidate.model,
+                        outcome="skipped",
+                        reason="bulkhead_saturated",
+                        status_code=bhe.status_code,
+                    )
+                )
                 if idx < len(candidates) - 1:
                     logger.warning(
                         f"Bulkhead saturated for '{candidate.service}'. Trying next candidate."
                     )
                     continue
+                attach_routing_diagnostics(bhe, _diagnostics())
                 raise bhe
             except Exception as e:
                 breaker.record_failure(e)
                 last_exception = e
+                classified_error = classify_provider_error(e, candidate.service)
+                attempts.append(
+                    make_attempt(
+                        service=candidate.service,
+                        model=candidate.model,
+                        outcome="error",
+                        reason=str(
+                            classified_error.get("error_code") or "provider_error"
+                        ),
+                        status_code=e.status_code
+                        if isinstance(e, HTTPException)
+                        else 500,
+                        **_upstream_attempt_fields(e),
+                    )
+                )
 
                 # Client error fast fail (400, 401, 403)
                 if (
@@ -622,14 +707,13 @@ class LlmRouterService:
                     emit_provider_failure(
                         provider=candidate.service,
                         model=candidate.model,
-                        error_code=classify_provider_error(e, candidate.service).get(
-                            "error_code"
-                        ),
+                        error_code=classified_error.get("error_code"),
                         status_code=e.status_code,
                         detail=str(e.detail)[:500],
                         tenant_id=request.tenant_id,
                         final=True,
                     )
+                    attach_routing_diagnostics(e, _diagnostics())
                     raise e
 
                 primary_status = e.status_code if isinstance(e, HTTPException) else 500
@@ -639,9 +723,7 @@ class LlmRouterService:
                 emit_provider_failure(
                     provider=candidate.service,
                     model=candidate.model,
-                    error_code=classify_provider_error(e, candidate.service).get(
-                        "error_code"
-                    ),
+                    error_code=classified_error.get("error_code"),
                     status_code=primary_status,
                     detail=primary_err[:500],
                     tenant_id=request.tenant_id,
@@ -678,7 +760,7 @@ class LlmRouterService:
         classified = classify_provider_error(
             last_exception or RuntimeError("All provider targets failed"), last_svc
         )
-        raise HTTPException(
+        exc = HTTPException(
             status_code=classified["status_code"],
             detail={
                 "message": classified["message"],
@@ -687,6 +769,8 @@ class LlmRouterService:
             },
             headers=self._retry_after_header(candidates, classified) or None,
         )
+        attach_routing_diagnostics(exc, _diagnostics())
+        raise exc
 
     def _retry_after_header(
         self,
@@ -816,6 +900,14 @@ class LlmRouterService:
                 tenant_max_concurrency = None
 
         last_exception: BaseException | None = None
+        attempts: list[dict[str, Any]] = []
+
+        def _diagnostics() -> dict[str, Any]:
+            return build_routing_diagnostics(
+                requested_provider=service_name,
+                requested_model=request.model,
+                attempts=attempts,
+            )
 
         for idx, candidate in enumerate(candidates):
             # 1. Budget check
@@ -823,24 +915,44 @@ class LlmRouterService:
                 elapsed_s = time.monotonic() - t_budget_start
                 remaining_s = (timeout_budget_ms / 1000.0) - elapsed_s
                 if remaining_s <= 0.05:
-                    raise HTTPException(
+                    attempts.append(
+                        make_attempt(
+                            service=candidate.service,
+                            model=candidate.model,
+                            outcome="skipped",
+                            reason="timeout_budget",
+                        )
+                    )
+                    exc = HTTPException(
                         status_code=504,
                         detail="Request timeout budget exceeded before streaming dispatch.",
                     )
+                    attach_routing_diagnostics(exc, _diagnostics())
+                    raise exc
 
             # 2. Circuit breaker check
             breaker = circuit_breaker_registry.get_breaker(
                 self._breaker_key(candidate.service, credential)
             )
             if not breaker.can_execute():
+                attempts.append(
+                    make_attempt(
+                        service=candidate.service,
+                        model=candidate.model,
+                        outcome="skipped",
+                        reason="circuit_open",
+                    )
+                )
                 logger.warning(
                     f"Circuit breaker for provider '{candidate.service}' is OPEN. Fast-skipping stream candidate."
                 )
                 if idx < len(candidates) - 1:
                     continue
-                raise CircuitBreakerOpenException(
+                exc = CircuitBreakerOpenException(
                     candidate.service, breaker.remaining_recovery_time()
                 )
+                attach_routing_diagnostics(exc, _diagnostics())
+                raise exc
 
             # 3. Bulkhead acquisition & stream dispatch
             candidate_stream = None
@@ -897,10 +1009,36 @@ class LlmRouterService:
                         )
                     except StopAsyncIteration:
                         breaker.record_success()
+                        attempts.append(
+                            make_attempt(
+                                service=candidate.service,
+                                model=candidate.model,
+                                outcome="success",
+                                reason="ok",
+                            )
+                        )
                         return
                     except Exception as e:
                         breaker.record_failure(e)
                         last_exception = e
+                        classified_error = classify_provider_error(e, candidate.service)
+                        attempts.append(
+                            make_attempt(
+                                service=candidate.service,
+                                model=candidate.model,
+                                outcome="error",
+                                reason=str(
+                                    classified_error.get("error_code")
+                                    or "provider_error"
+                                ),
+                                status_code=(
+                                    e.status_code
+                                    if isinstance(e, HTTPException)
+                                    else 500
+                                ),
+                                **_upstream_attempt_fields(e),
+                            )
+                        )
 
                         if (
                             isinstance(e, HTTPException)
@@ -910,6 +1048,7 @@ class LlmRouterService:
                             logger.error(
                                 f"Fatal error {e.status_code} from streaming {candidate.service}. Failing immediately."
                             )
+                            attach_routing_diagnostics(e, _diagnostics())
                             raise e
 
                         primary_status = (
@@ -942,7 +1081,7 @@ class LlmRouterService:
 
                         # Last candidate failed
                         classified = classify_provider_error(e, candidate.service)
-                        raise HTTPException(
+                        exc = HTTPException(
                             status_code=classified["status_code"],
                             detail={
                                 "message": classified["message"],
@@ -952,6 +1091,8 @@ class LlmRouterService:
                             headers=self._retry_after_header(candidates, classified)
                             or None,
                         )
+                        attach_routing_diagnostics(exc, _diagnostics())
+                        raise exc
 
                     # First chunk successfully received!
                     if first_chunk:
@@ -963,6 +1104,17 @@ class LlmRouterService:
                         first_chunk._degradation_state = (
                             "none" if idx == 0 else "provider_fallback"
                         )
+                        attempts.append(
+                            make_attempt(
+                                service=actual_service,
+                                model=actual_model,
+                                outcome="success",
+                                reason="ok",
+                            )
+                        )
+                        first_chunk._routing_diagnostics = _diagnostics()
+                        first_chunk._resolved_provider = actual_service
+                        first_chunk._resolved_model = actual_model
                         content_emitted = content_emitted or _chunk_has_content(
                             first_chunk
                         )
@@ -1028,7 +1180,23 @@ class LlmRouterService:
                             f"emitted: {e}. Cannot fail over safely."
                         )
                         classified = classify_provider_error(e, candidate.service)
-                        raise HTTPException(
+                        attempts.append(
+                            make_attempt(
+                                service=candidate.service,
+                                model=candidate.model,
+                                outcome="error",
+                                reason=str(
+                                    classified.get("error_code") or "provider_error"
+                                ),
+                                status_code=(
+                                    e.status_code
+                                    if isinstance(e, HTTPException)
+                                    else 500
+                                ),
+                                **_upstream_attempt_fields(e),
+                            )
+                        )
+                        exc = HTTPException(
                             status_code=classified["status_code"],
                             detail={
                                 "message": classified["message"],
@@ -1040,7 +1208,9 @@ class LlmRouterService:
                             # hint is its recovery window.
                             headers=self._retry_after_header(candidates, classified)
                             or None,
-                        ) from e
+                        )
+                        attach_routing_diagnostics(exc, _diagnostics())
+                        raise exc from e
 
                     # Only a stream that ran to completion proves the provider is
                     # healthy; the first chunk alone does not.
@@ -1058,11 +1228,21 @@ class LlmRouterService:
 
             except BulkheadLimitExceededException as bhe:
                 last_exception = bhe
+                attempts.append(
+                    make_attempt(
+                        service=candidate.service,
+                        model=candidate.model,
+                        outcome="skipped",
+                        reason="bulkhead_saturated",
+                        status_code=bhe.status_code,
+                    )
+                )
                 if idx < len(candidates) - 1:
                     logger.warning(
                         f"Bulkhead saturated for streaming '{candidate.service}'. Trying next."
                     )
                     continue
+                attach_routing_diagnostics(bhe, _diagnostics())
                 raise bhe
             finally:
                 # A timed-out __anext__ leaves the provider generator suspended.
@@ -1084,7 +1264,7 @@ class LlmRouterService:
         classified = classify_provider_error(
             last_exception or RuntimeError("All streaming candidates failed"), last_svc
         )
-        raise HTTPException(
+        exc = HTTPException(
             status_code=classified["status_code"],
             detail={
                 "message": classified["message"],
@@ -1093,6 +1273,8 @@ class LlmRouterService:
             },
             headers=self._retry_after_header(candidates, classified) or None,
         )
+        attach_routing_diagnostics(exc, _diagnostics())
+        raise exc
 
     def _generate_cache_key(self, request: ChatCompletionRequest) -> str:
         # use the version keys in the cache key in future to invalidate older cache keys

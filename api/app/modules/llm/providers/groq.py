@@ -22,9 +22,12 @@ from app.modules.llm.providers.common import (
     extract_http_error_detail as _extract_http_error_detail,
 )
 from app.modules.llm.providers.common import (
+    http_exception_from_response,
+    redact_secret,
+)
+from app.modules.llm.providers.common import (
     prepare_openai_compatible_payload as _prepare_openai_compatible_payload,
 )
-from app.modules.llm.providers.common import redact_secret
 from app.modules.llm.providers.openai_compatible import OpenAICompatibleProvider
 
 logger = logging.getLogger(__name__)
@@ -67,7 +70,7 @@ class GroqProvider(OpenAICompatibleProvider):
                 f"Groq API returned HTTP error: {e.response.status_code} - "
                 f"{redact_secret(e.response.text, key)}"
             )
-            raise HTTPException(status_code=e.response.status_code, detail=detail)
+            raise http_exception_from_response(e.response, detail)
         except Exception as e:
             logger.error(f"Failed to call Groq LLM: {e}")
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")

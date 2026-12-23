@@ -92,10 +92,30 @@ upstream — be aware that a cached answer produced no provider charge.
 ## Revocation and rotation
 
 Revocation takes effect on the next request: secrets are decrypted per call,
-with no in-process plaintext cache. There is no KEK rotation or rewrap job in
-this release; `key_version` is stored from day one so a future rotation needs no
-schema change. To rotate a provider key today, create a new credential with a
-different label and revoke the old one.
+with no in-process plaintext cache. To rotate a provider key, create a new
+credential with a different label and revoke the old one.
+
+### KEK rotation
+
+`key_version` is stored on every row and each version's key is read from
+`BYOK_MASTER_KEY_V{version}` (falling back to `BYOK_MASTER_KEY` for v1). To
+rotate the KEK:
+
+1. Keep the old KEK configured and add the new one (for example
+   `BYOK_MASTER_KEY_V2`).
+2. Call `POST /api/v1/admin/provider-credentials/kek/rewrap` with an admin key
+   carrying the `byok:admin` scope and body `{"to_version": 2}`.
+3. Inspect `rewrapped` / `skipped` in the response; rows already at the target
+   version or undecryptable with any configured KEK are skipped, and the call is
+   idempotent.
+4. Once every row is at the target version and you have verified decryption,
+   retire the old KEK.
+
+Decryption tries the row's `key_version` and prior configured versions during
+the rotation window. New encryptions currently use the compile-time
+`KEY_VERSION` in `api/app/modules/provider_credentials/crypto.py`; bump it there
+to make a new version the active write key. Per-credential DEKs and an HSM/KMS
+abstraction remain the documented upgrade path.
 
 ## Limitations (read before rollout)
 

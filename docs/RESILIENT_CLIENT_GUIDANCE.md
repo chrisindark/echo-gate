@@ -55,7 +55,7 @@ Instead of hardcoding provider-specific models like `openai/gpt-4o-mini` or `gro
 
 Pre-configured aliases:
 - `"fast"`: Groq -> Gemini Flash -> OpenAI GPT-4o-mini.
-- `"cheap"`: OpenRouter free models -> Gemini Flash-Lite -> OpenAI GPT-4o-mini.
+- `"cheap"`: OpenRouter GLM 5.3 free -> Groq GPT-OSS 120B -> OpenRouter Nemotron Ultra free -> Groq GPT-OSS 20B -> Gemini Flash-Lite -> OpenAI GPT-4o-mini.
 - `"quality"`: Anthropic Claude Sonnet -> Gemini Flash -> OpenAI GPT-4o-mini.
 
 If the top-ranked provider's circuit breaker is open or its bulkhead is saturated, Echo Gate automatically skips to the next candidate with zero latency penalty.

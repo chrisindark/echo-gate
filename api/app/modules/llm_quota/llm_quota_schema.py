@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -76,3 +77,24 @@ class LlmQuotaRuleListResponse(BaseModel):
     total: int
     skip: int
     limit: int
+
+
+class QuotaWindow(BaseModel):
+    """One caller-scoped rate-limit window."""
+
+    limit: int
+    used: int
+    remaining: int
+    reset_seconds: int
+
+
+class CallerQuotaStatusResponse(BaseModel):
+    """Caller-scoped quota snapshot returned by GET /api/v1/chat/quota."""
+
+    scope: Literal["api_key", "anonymous"]
+    provider: str | None = None
+    model: str | None = None
+    uses_defaults: bool
+    available: bool
+    rpm: QuotaWindow
+    tpm: QuotaWindow

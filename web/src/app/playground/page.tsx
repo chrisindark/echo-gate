@@ -40,12 +40,27 @@ import {
 } from '@/components/privacy-directives-field';
 import { MessageContent } from '@/components/chat/message-content';
 import { ChatComposer } from '@/components/chat/chat-composer';
+import {
+  CallerQuotaBadge,
+  RoutingDiagnosticsBox,
+} from '@/components/caller-diagnostics';
 import { DEFAULT_MAX_TOKENS, clampMaxTokens } from '@/lib/tokens';
 import { useApiKey } from '@/context/api-key-context';
 import { useAuth } from '@/context/auth-context';
 import { API_ROOT, errorMessageFrom } from '@/lib/api';
 import {
+  type CallerQuota,
+  type RoutingDiagnostics,
+  applyQuotaHeaders,
+  enrichErrorWithDiagnostics,
+  fetchCallerQuota,
+  parseRoutingFromErrorPayload,
+  parseRoutingHeaders,
+} from '@/lib/caller-diagnostics';
+import {
   AUTO_PROVIDER_ID,
+  resolveDefaultProvider,
+  resolveDefaultModel,
   buildAuthHeaders,
   formatProviderLabel,
   useModelCatalog,
@@ -131,6 +146,8 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [cacheStatus, setCacheStatus] = useState<string | null>(null);
   const [cacheInfo, setCacheInfo] = useState<CacheInfoType | null>(null);
+  const [quota, setQuota] = useState<CallerQuota | null>(null);
+  const [routing, setRouting] = useState<RoutingDiagnostics | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -156,7 +173,7 @@ export default function Home() {
     if (selectedProvider && providers.includes(selectedProvider)) {
       return selectedProvider;
     }
-    return providers[0] ?? '';
+    return resolveDefaultProvider(providers);
   }, [providers, selectedProvider]);
 
   const availableModels = useMemo(
@@ -168,8 +185,31 @@ export default function Home() {
     if (selectedModel && availableModels.includes(selectedModel)) {
       return selectedModel;
     }
-    return availableModels[0] ?? '';
+    return resolveDefaultModel(availableModels);
   }, [availableModels, selectedModel]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    const controller = new AbortController();
+    fetchCallerQuota({
+      apiKey,
+      accessToken,
+      provider:
+        activeProvider && activeProvider !== AUTO_PROVIDER_ID
+          ? activeProvider
+          : undefined,
+      model: activeModel || undefined,
+      signal: controller.signal,
+    })
+      .then((snapshot) => {
+        if (snapshot) setQuota(snapshot);
+      })
+      .catch(() => {
+        // Quota preview is advisory; chat responses still update it from headers.
+      });
+    return () => controller.abort();
+  }, [apiKey, accessToken, authLoading, activeProvider, activeModel]);
+
   const [temperature, setTemperature] = useState<number>(0.7);
   const [maxTokens, setMaxTokens] = useState<number>(DEFAULT_MAX_TOKENS);
   const [stream, setStream] = useState<boolean>(true);
@@ -331,6 +371,7 @@ export default function Home() {
     setLatency(null);
     setPromptSavings(null);
     setLastLatency(null);
+    setRouting(null);
 
     const startTime = performance.now();
     const abortController = new AbortController();
@@ -405,6 +446,11 @@ export default function Home() {
         signal: abortController.signal,
       });
 
+      setQuota((prev) => applyQuotaHeaders(prev, res.headers));
+      const routed = parseRoutingHeaders(res.headers);
+      if (routed) {
+        setRouting(routed);
+      }
       const cacheHeader = res.headers.get('X-Cache');
       if (cacheHeader) {
         setCacheStatus(cacheHeader);
@@ -422,6 +468,7 @@ export default function Home() {
         } catch {
           // ignore json parse error
         }
+        errorMsg = enrichErrorWithDiagnostics(errorMsg, res.status, res.headers);
         throw new Error(errorMsg);
       }
 
@@ -459,6 +506,8 @@ export default function Home() {
 
             if (chunk.error && typeof chunk.error === 'object') {
               const streamErr = chunk.error as Record<string, unknown>;
+              const streamRouting = parseRoutingFromErrorPayload(chunk);
+              if (streamRouting) setRouting(streamRouting);
               throw new Error(
                 typeof streamErr.message === 'string' &&
                   streamErr.message.trim()
@@ -665,6 +714,7 @@ export default function Home() {
                     ? 'Loading models...'
                     : 'No models available'}
               </span>
+              <CallerQuotaBadge quota={quota} />
               {promptOptimization && (
                 <span className="px-1.5 py-0.5 rounded bg-success-surface text-success border border-success-border text-[10px] font-medium flex items-center gap-1">
                   <Sparkles className="w-3 h-3" /> Opt
@@ -696,6 +746,7 @@ export default function Home() {
                   setCacheStatus(null);
                   setPromptSavings(null);
                   setLastLatency(null);
+                  setRouting(null);
                   setStopped(false);
                 }}
                 className="px-2.5 py-1.5 rounded-lg border border-border/70 hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -816,6 +867,7 @@ export default function Home() {
                       <div className="text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-96 overflow-y-auto font-mono">
                         {error}
                       </div>
+                      <RoutingDiagnosticsBox routing={routing} />
                     </div>
                   ) : (
                     <div className="bg-card border border-border px-5 py-4 rounded-2xl rounded-tl-sm max-w-[95%] min-w-0 shadow-sm w-full overflow-hidden">
@@ -892,6 +944,11 @@ export default function Home() {
                           )}
                         </div>
                       )}
+
+                      <RoutingDiagnosticsBox
+                        routing={routing}
+                        className="mb-4"
+                      />
 
                       {/* Cache Details Card */}
                       {cacheInfo &&

@@ -43,6 +43,10 @@ import React, {
 import { ConversationSidebar } from '@/components/conversation-sidebar';
 import { MessageContent } from '@/components/chat/message-content';
 import { ChatComposer } from '@/components/chat/chat-composer';
+import {
+  CallerQuotaBadge,
+  RoutingDiagnosticsBox,
+} from '@/components/caller-diagnostics';
 import { MaxTokensField } from '@/components/max-tokens-field';
 import {
   buildGuardrailsPayload,
@@ -61,7 +65,18 @@ import { useApiKey } from '@/context/api-key-context';
 import { useAuth } from '@/context/auth-context';
 import { API_ROOT, errorMessageFrom } from '@/lib/api';
 import {
+  type CallerQuota,
+  type RoutingDiagnostics,
+  applyQuotaHeaders,
+  enrichErrorWithDiagnostics,
+  fetchCallerQuota,
+  parseRoutingFromErrorPayload,
+  parseRoutingHeaders,
+} from '@/lib/caller-diagnostics';
+import {
   AUTO_PROVIDER_ID,
+  resolveDefaultProvider,
+  resolveDefaultModel,
   buildAuthHeaders,
   formatProviderLabel,
   useModelCatalog,
@@ -159,6 +174,7 @@ interface ChatTurnMessage {
   latency?: number | null;
   promptSavings?: string | null;
   modelUsed?: string;
+  routing?: RoutingDiagnostics | null;
   isStreaming?: boolean;
   createdAt?: string;
 }
@@ -167,6 +183,7 @@ export default function ChatPage() {
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<ChatTurnMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [quota, setQuota] = useState<CallerQuota | null>(null);
   const { apiKey, isSettingsOpen, setIsSettingsOpen } = useApiKey();
   const { user, accessToken } = useAuth();
   const {
@@ -206,7 +223,7 @@ export default function ChatPage() {
     if (selectedProvider && providers.includes(selectedProvider)) {
       return selectedProvider;
     }
-    return providers[0] ?? '';
+    return resolveDefaultProvider(providers);
   }, [providers, selectedProvider]);
 
   const availableModels = useMemo(
@@ -218,8 +235,30 @@ export default function ChatPage() {
     if (selectedModel && availableModels.includes(selectedModel)) {
       return selectedModel;
     }
-    return availableModels[0] ?? '';
+    return resolveDefaultModel(availableModels);
   }, [availableModels, selectedModel]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchCallerQuota({
+      apiKey,
+      accessToken,
+      provider:
+        activeProvider && activeProvider !== AUTO_PROVIDER_ID
+          ? activeProvider
+          : undefined,
+      model: activeModel || undefined,
+      signal: controller.signal,
+    })
+      .then((snapshot) => {
+        if (snapshot) setQuota(snapshot);
+      })
+      .catch(() => {
+        // Quota preview is advisory; chat responses still update it from headers.
+      });
+    return () => controller.abort();
+  }, [apiKey, accessToken, activeProvider, activeModel]);
+
   const [temperature, setTemperature] = useState<number>(0.7);
   const [maxTokens, setMaxTokens] = useState<number>(DEFAULT_MAX_TOKENS);
   const [dismissedWarningKey, setDismissedWarningKey] = useState<string | null>(
@@ -518,6 +557,7 @@ export default function ChatPage() {
     const startTime = performance.now();
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
+    let requestRouting: RoutingDiagnostics | null = null;
 
     try {
       const headers: Record<string, string> = {
@@ -598,6 +638,11 @@ export default function ChatPage() {
         signal: abortController.signal,
       });
 
+      setQuota((prev) => applyQuotaHeaders(prev, res.headers));
+      const routed = parseRoutingHeaders(res.headers);
+      if (routed) {
+        requestRouting = routed;
+      }
       const cacheHeader = res.headers.get('X-Cache');
       const optSavings = res.headers.get('X-EchoGate-Prompt-Savings');
 
@@ -609,6 +654,7 @@ export default function ChatPage() {
         } catch {
           // ignore
         }
+        errorMsg = enrichErrorWithDiagnostics(errorMsg, res.status, res.headers);
         throw new Error(errorMsg);
       }
 
@@ -649,6 +695,8 @@ export default function ChatPage() {
 
             if (chunk.error && typeof chunk.error === 'object') {
               const streamErr = chunk.error as Record<string, unknown>;
+              const streamRouting = parseRoutingFromErrorPayload(chunk);
+              if (streamRouting) requestRouting = streamRouting;
               throw new Error(
                 typeof streamErr.message === 'string' &&
                   streamErr.message.trim()
@@ -705,6 +753,7 @@ export default function ChatPage() {
                           reasoningContent: accumulatedReasoning,
                           cacheStatus: latestCacheStatus,
                           cacheInfo: latestCacheInfo,
+                          routing: requestRouting,
                         }
                       : m
                   )
@@ -725,6 +774,7 @@ export default function ChatPage() {
                   reasoningContent: accumulatedReasoning,
                   cacheStatus: latestCacheStatus,
                   cacheInfo: latestCacheInfo,
+                  routing: requestRouting,
                   latency: finalLatency,
                   promptSavings: optSavings,
                   isStreaming: false,
@@ -777,6 +827,7 @@ export default function ChatPage() {
                   reasoningContent: assistantReasoning,
                   cacheStatus: respCacheStatus,
                   cacheInfo: respCacheInfo,
+                  routing: requestRouting,
                   latency: latencyMs,
                   promptSavings: optSavings,
                   isStreaming: false,
@@ -800,6 +851,7 @@ export default function ChatPage() {
             ? {
                 ...m,
                 content: m.content ? m.content : `Error: ${errorMsg}`,
+                routing: requestRouting ?? m.routing,
                 isStreaming: false,
               }
             : m
@@ -920,6 +972,7 @@ export default function ChatPage() {
                   {contextUsage.percent}%)
                 </span>
               )}
+              <CallerQuotaBadge quota={quota} />
               {promptOptimization && (
                 <span className="px-1.5 py-0.5 rounded bg-success-surface text-success border border-success-border text-[10px] font-medium flex items-center gap-1">
                   <Sparkles className="w-3 h-3" /> Opt
@@ -1121,6 +1174,11 @@ export default function ChatPage() {
                           </div>
                         </div>
                       )}
+
+                    <RoutingDiagnosticsBox
+                      routing={msg.routing ?? null}
+                      className="mb-3"
+                    />
 
                     {/* Thinking / Reasoning Accordion */}
                     {msg.reasoningContent && (

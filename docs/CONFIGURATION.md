@@ -98,6 +98,7 @@ Retries apply only to timeouts/connection errors and HTTP 408/429/500/502/503/50
 | ----------------------------------- | ------- | --------------------------------------------------------------------------------- |
 | `BYOK_ENABLED`                      | `false` | Enables tenant-owned provider credentials and their self-service routes.          |
 | `BYOK_MASTER_KEY`                   | `""`    | Key-encryption key; **required** when BYOK is enabled (startup fails without it). |
+| `BYOK_MASTER_KEY_V{n}`              | unset   | Per-version KEK for KEK rotation (`BYOK_MASTER_KEY_V2`, …); v1 falls back to `BYOK_MASTER_KEY`. |
 | `BYOK_LAST_USED_THROTTLE_SECONDS`   | `300`   | Minimum interval between `last_used_at` writes per credential.                    |
 | `EVENTS_WEBHOOK_BYOK_CREDENTIAL_*`  | `""`    | Webhook destinations for `created` / `revoked` / `used` metadata events.           |
 

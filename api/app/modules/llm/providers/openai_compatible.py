@@ -22,7 +22,10 @@ from app.modules.chat.chat_schema import (
 from app.modules.llm.providers.common import (
     extract_http_error_detail as _extract_http_error_detail,
 )
-from app.modules.llm.providers.common import redact_secret
+from app.modules.llm.providers.common import (
+    http_exception_from_response,
+    redact_secret,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +65,7 @@ class OpenAICompatibleProvider:
                             f"{service_label} returned HTTP error: {response.status_code} - "
                             f"{redact_secret(response.text, credential)}"
                         )
-                        raise HTTPException(
-                            status_code=response.status_code, detail=detail
-                        )
+                        raise http_exception_from_response(response, detail)
 
                     async for line in response.aiter_lines():
                         line = line.strip()
@@ -129,7 +130,7 @@ class OpenAICompatibleProvider:
             logger.error(
                 f"{service_label} returned HTTP error: {e.response.status_code}"
             )
-            raise HTTPException(status_code=e.response.status_code, detail=detail)
+            raise http_exception_from_response(e.response, detail)
         except Exception as e:
             logger.error(f"Failed to stream from {service_label}: {e}")
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")

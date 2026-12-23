@@ -22,6 +22,7 @@ from app.core.guards import (
 )
 from app.core.responses import BaseAPIResponse
 from app.core.rls import ANONYMOUS_TENANT
+from app.core.routing_diagnostics import get_routing_diagnostics
 from app.modules.chat.chat_schema import (
     SSE_DONE_EVENT,
     ChatCompletionRequest,
@@ -354,6 +355,7 @@ async def chat_in_conversation(
                 logger.error("Error during streaming conversation completion: %s", e)
                 provider = chat_req.service_name or "upstream"
                 classified = classify_provider_error(e, provider)
+                route_attempts = get_routing_diagnostics(e)
                 error_payload = {
                     "error": {
                         "message": classified["message"],
@@ -363,6 +365,9 @@ async def chat_in_conversation(
                         "code": classified["status_code"],
                         "error_code": classified["error_code"],
                         "provider": classified["provider"],
+                        **(
+                            {"route_attempts": route_attempts} if route_attempts else {}
+                        ),
                     }
                 }
                 yield format_sse_event(error_payload)

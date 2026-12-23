@@ -36,6 +36,7 @@ export interface ModelCatalog {
 }
 
 const PROVIDER_ORDER = [
+  'auto',
   'groq',
   'openrouter',
   'google-genai',
@@ -44,10 +45,20 @@ const PROVIDER_ORDER = [
   'claude',
   'anthropic',
   'ollama',
-  'auto',
 ];
 
 export const AUTO_PROVIDER_ID = 'auto';
+export const DEFAULT_ALIAS_ID = 'cheap';
+
+export function resolveDefaultProvider(providers: string[]): string {
+  if (providers.includes(AUTO_PROVIDER_ID)) return AUTO_PROVIDER_ID;
+  return providers[0] ?? '';
+}
+
+export function resolveDefaultModel(models: string[]): string {
+  if (models.includes(DEFAULT_ALIAS_ID)) return DEFAULT_ALIAS_ID;
+  return models[0] ?? '';
+}
 
 export function formatProviderLabel(provider: string): string {
   if (provider === AUTO_PROVIDER_ID) return 'auto (routing aliases)';

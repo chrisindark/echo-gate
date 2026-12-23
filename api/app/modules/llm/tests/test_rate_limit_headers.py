@@ -101,6 +101,62 @@ class TestQuotaStatusComputation(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(all(isinstance(value, str) for value in headers.values()))
 
+    async def test_rate_limit_429_identifies_caller_quota_reason(self):
+        with self.assertRaises(HTTPException) as rpm_ctx:
+            await _service(_QuotaRedis(rpm=11)).check_quota(api_key="eg")
+        self.assertEqual(rpm_ctx.exception.headers["X-EchoGate-Quota-Reason"], "rpm")
+
+        with self.assertRaises(HTTPException) as tpm_ctx:
+            await _service(_QuotaRedis(rpm=1, tpm="25000")).check_quota(api_key="eg")
+        self.assertEqual(tpm_ctx.exception.headers["X-EchoGate-Quota-Reason"], "tpm")
+
+        with self.assertRaises(HTTPException) as budget_ctx:
+            await _service(_QuotaRedis(budget="0")).check_quota(api_key="eg")
+        self.assertEqual(
+            budget_ctx.exception.headers["X-EchoGate-Quota-Reason"], "budget"
+        )
+
+    async def test_peek_quota_reads_without_incrementing(self):
+        redis = _QuotaRedis(rpm=4, tpm="1234")
+        calls = []
+
+        async def get(key):
+            calls.append(("get", key))
+            return "1234" if key.startswith("tpm:") else "3"
+
+        async def incr(*args, **kwargs):
+            raise AssertionError("peek_quota must not increment counters")
+
+        redis.get = get
+        redis.incr_with_ttl = incr
+        redis.incrby_with_ttl = incr
+        service = _service(redis)
+        service.get_applicable_limits = AsyncMock(return_value=(8, 5000, None))
+
+        snapshot = await service.peek_quota(api_key="eg_test", provider="groq")
+
+        self.assertTrue(snapshot.available)
+        self.assertFalse(snapshot.uses_defaults)
+        self.assertEqual(snapshot.status.limit_requests, 8)
+        self.assertEqual(snapshot.status.remaining_requests, 5)
+        self.assertEqual(snapshot.status.limit_tokens, 5000)
+        self.assertEqual(snapshot.status.remaining_tokens, 3766)
+        self.assertTrue(all(kind == "get" for kind, _ in calls))
+
+    async def test_peek_quota_defaults_and_redis_failure_fail_open(self):
+        redis = _QuotaRedis()
+        redis.get = AsyncMock(side_effect=RuntimeError("redis down"))
+        service = _service(redis)
+        service.get_applicable_limits = AsyncMock(return_value=(None, None, None))
+
+        snapshot = await service.peek_quota(api_key="eg")
+
+        self.assertFalse(snapshot.available)
+        self.assertTrue(snapshot.uses_defaults)
+        self.assertEqual(snapshot.status.limit_requests, 10)
+        self.assertEqual(snapshot.status.limit_tokens, 20000)
+        self.assertEqual(snapshot.status.remaining_requests, 10)
+
     async def test_missing_redis_ttl_falls_back_to_a_full_window(self):
         status = await _service(_QuotaRedis(ttl_value=-2)).check_quota(api_key="eg")
         self.assertEqual(status.reset_requests_seconds, 60)
@@ -133,6 +189,39 @@ class TestQuotaStatusComputation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exc.status_code, 402)
         self.assertEqual(exc.headers["X-RateLimit-Limit-Requests"], "10")
         self.assertNotIn("Retry-After", exc.headers)
+
+
+class TestCallerQuotaEndpoint(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app, raise_server_exceptions=False)
+        self.quota_service = MagicMock()
+        app.dependency_overrides[get_llm_quota_service] = lambda: self.quota_service
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
+
+    def test_quota_endpoint_returns_caller_snapshot(self):
+        from app.modules.llm_quota.llm_quota_service import QuotaSnapshot
+
+        self.quota_service.peek_quota = AsyncMock(
+            return_value=QuotaSnapshot(
+                status=_status(),
+                uses_defaults=False,
+                available=True,
+            )
+        )
+        response = self.client.get("/api/v1/chat/quota?provider=openrouter&model=cheap")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["scope"], "anonymous")
+        self.assertEqual(data["provider"], "openrouter")
+        self.assertEqual(data["model"], "cheap")
+        self.assertEqual(data["rpm"]["used"], 1)
+        self.assertEqual(data["rpm"]["remaining"], 9)
+        self.assertEqual(data["rpm"]["limit"], 10)
+        self.assertEqual(data["tpm"]["limit"], 20000)
+        self.assertNotIn("bucket", data)
+        self.quota_service.peek_quota.assert_awaited_once()
 
 
 class TestRateLimitHeadersOnResponses(unittest.TestCase):

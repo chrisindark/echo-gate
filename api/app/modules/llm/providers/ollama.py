@@ -22,6 +22,9 @@ from app.modules.llm.providers.common import (
     extract_http_error_detail as _extract_http_error_detail,
 )
 from app.modules.llm.providers.common import (
+    http_exception_from_response,
+)
+from app.modules.llm.providers.common import (
     prepare_openai_compatible_payload as _prepare_openai_compatible_payload,
 )
 from app.modules.llm.providers.openai_compatible import OpenAICompatibleProvider
@@ -58,7 +61,7 @@ class OllamaProvider(OpenAICompatibleProvider):
             logger.error(
                 f"Ollama returned HTTP error: {e.response.status_code} - {e.response.text}"
             )
-            raise HTTPException(status_code=e.response.status_code, detail=detail)
+            raise http_exception_from_response(e.response, detail)
         except Exception as e:
             logger.error(f"Failed to call Ollama: {e}")
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")
