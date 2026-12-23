@@ -10,8 +10,9 @@
 #
 # What it does, in order:
 #   1. Ensures the shared Docker network exists.
-#   2. Starts the inference platform (separate compose project) and waits for
-#      /health from inside its container — the gateway refuses to start without it.
+#   2. Starts the inference platform (separate compose project), reusing an
+#      existing `inference` container if one is present, and waits for /health
+#      from inside its container — the gateway refuses to start without it.
 #   3. Brings up the core (+ ui) profile.
 #   4. Runs Alembic migrations as the table owner (MIGRATION_DATABASE_URL).
 #   5. Creates the first admin key via `python -m app.scripts.create_admin_key create`.
@@ -57,19 +58,33 @@ if ! docker network inspect "${SHARED_NETWORK}" >/dev/null 2>&1; then
 fi
 
 echo "==> [2/5] Starting inference platform"
-if [[ ! -f "${INFERENCE_COMPOSE}" ]]; then
-  echo "ERROR: inference compose file not found: ${INFERENCE_COMPOSE}" >&2
-  exit 1
+if docker container inspect inference >/dev/null 2>&1; then
+  echo "    reusing existing container 'inference'"
+  if ! docker network inspect "${SHARED_NETWORK}" --format '{{range .Containers}}{{.Name}} {{end}}' | grep -qw inference; then
+    docker network connect "${SHARED_NETWORK}" inference
+  fi
+  if [[ "$(docker inspect -f '{{.State.Running}}' inference)" != "true" ]]; then
+    docker start inference >/dev/null
+  fi
+  INFERENCE_EXEC=(docker exec -T inference)
+  INFERENCE_LOGS="docker logs -f inference"
+else
+  if [[ ! -f "${INFERENCE_COMPOSE}" ]]; then
+    echo "ERROR: inference compose file not found: ${INFERENCE_COMPOSE}" >&2
+    exit 1
+  fi
+  docker compose -f "${INFERENCE_COMPOSE}" up -d --build
+  INFERENCE_EXEC=(docker compose -f "${INFERENCE_COMPOSE}" exec -T inference)
+  INFERENCE_LOGS="docker compose -f ${INFERENCE_COMPOSE} logs -f inference"
 fi
-docker compose -f "${INFERENCE_COMPOSE}" up -d --build
 
 echo "    waiting for inference /health inside its container (up to ${INFERENCE_TIMEOUT}s)..."
 deadline=$((SECONDS + INFERENCE_TIMEOUT))
-until docker compose -f "${INFERENCE_COMPOSE}" exec -T inference \
+until "${INFERENCE_EXEC[@]}" \
   python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:7997/health', timeout=4).status == 200 else 1)" >/dev/null 2>&1; do
   if (( SECONDS >= deadline )); then
     echo "ERROR: inference platform did not become healthy in ${INFERENCE_TIMEOUT}s." >&2
-    echo "       docker compose -f ${INFERENCE_COMPOSE} logs -f inference" >&2
+    echo "       ${INFERENCE_LOGS}" >&2
     exit 1
   fi
   sleep 2

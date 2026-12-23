@@ -97,7 +97,7 @@ shadow audit loop.
 
 - **Gateway:** FastAPI, Pydantic v2, SQLAlchemy, Uvicorn, httpx, Poetry
 - **UI:** Next.js 16, React 19, Tailwind CSS v4, Radix UI Themes
-- **Storage:** Qdrant (dense + sparse vectors), Redis 7, PostgreSQL 16
+- **Storage:** Qdrant (dense + sparse vectors), Redis 7, PostgreSQL 17.12
 - **ML:** served over HTTP by `inference-platform/` (embeddings, rerank, NLI,
   zero-shot) — no in-process models in the gateway
 - **Queue:** Celery on Redis
