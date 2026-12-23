@@ -85,6 +85,10 @@ Feature-by-feature record of what exists in the codebase today.
   optionally split by `X-Session-ID`) instead of one shared anonymous bucket.
   (`test_anonymous_rate_limit.py`; replaced the former shared
   `rpm:None:*` DoS vector.)
+- [x] **Caller quota diagnostics** (`2026-12-23`): `GET /api/v1/chat/quota`
+  returns the caller-scoped RPM/TPM window snapshot without incrementing counters,
+  and quota/bulkhead refusals carry `X-EchoGate-Quota-Reason`; callers can differ
+  between API-key and anonymous scopes.
 
 ### Background jobs
 
@@ -104,6 +108,15 @@ Feature-by-feature record of what exists in the codebase today.
   (`redis_exact_ms`, `qdrant_exact_ms`, `provider_ms`, `cache_write_ms`,
   `total_ms`), `X-Cache` header, trace/usage logging (gateway_requests,
   llm_usage) with judge evaluation status fields.
+- [x] **Routing diagnostics** (`2026-12-23`): bounded
+  `X-EchoGate-Route-Attempts` JSON (max 8 attempts) plus
+  `X-EchoGate-Provider-Resolved` / `X-EchoGate-Model-Resolved` on buffered and
+  streaming completions; SSE error payloads include the attempts and transient
+  upstream signals (`Retry-After`, rate-limit observed, 429) without exposing
+  shared provider fleet capacity.
+- [x] **Free-tier model catalog refresh** (`2026-12-23`): expanded Groq/OpenRouter
+  free catalog and pricing, updated context windows, free-first `cheap` alias
+  order, and Playground/Conversations defaults to provider `auto` + model `cheap`.
 - [x] **Analytics endpoints** (dashboard aggregates, model breakdown, latency).
 - [x] **Test/debug endpoints**: semantic-search, exact-search, cache-save.
   Re-scoped *(2026-11-04)*: the reads need an admin key with

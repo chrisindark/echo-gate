@@ -55,9 +55,9 @@ the whole document.
 | 4 — Open-core & commercialization   | Seams landed; portal/metering remainder is cloud-tier work outside this repo (tracked below) | [Phase 4 remainder](#phase-4-remainder--cloud-tier-follow-ups-outside-the-oss-repo) |
 | 5 — Gateway evolution               | ✅ complete                                                                                  | —                                                                                   |
 | 6 — Interop & SDK parity            | ✅ complete (2026-11-18)                                                                     | —                                                                                   |
-| 7 — SaaS operations & compliance    | ⏳ planned                                                                                   | [Phase 7](#phase-7--saas-operations--compliance)                                    |
-| 8 — Data plane & commercial surface | ⏳ planned; BYOK implemented (security review closed; KEK rotation pending)                  | [Phase 8](#phase-8--data-plane--commercial-surface)                                 |
-| 9 — Cache backend portability       | ⏸ tracked, not scheduled                                                                     | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense-first)                 |
+| 7 — SaaS operations & compliance    | 🚧 in progress — 7.2/7.3/7.4/7.6 landed; 7.1 metrics + 7.5 webhook hardening open     | [Phase 7](#phase-7--saas-operations--compliance)                                    |
+| 8 — Data plane & commercial surface | 🚧 in progress — 8.2/8.3 landed; 8.4/8.5/8.6 partial; 8.1 embeddings/rerank open     | [Phase 8](#phase-8--data-plane--commercial-surface)                                 |
+| 9 — Cache backend portability       | ✅ dense-first backend landed (2026-12-23); hybrid parity deferred                         | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense-first)                 |
 | — Multi-region cache federation     | ⏸ design only, not scheduled (no phase; see Cross-cutting)                                   | [Cross-cutting](#cross-cutting-independent-of-phase)                                |
 
 **Rules:**
@@ -111,7 +111,8 @@ first phase with open or planned work.
 
 ### Phase 7 — SaaS operations & compliance
 
-**Status: ⏳ planned (opened 2026-11-17).** What a shared, multi-tenant
+**Status: 🚧 in progress (opened 2026-11-17; 7.2/7.3/7.4/7.6 landed, 7.1 and
+7.5 open).** What a shared, multi-tenant
 deployment needs before an operator will run customer traffic on it. These are
 operational capabilities, not cache features, and they must stay fail-open: no
 new 5xx path may be introduced by metrics, audit, retention, or delivery code.
@@ -131,7 +132,7 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       the tenant's Redis/Qdrant cache entries, with a dry-run mode. Acceptance:
       expired rows are deleted on schedule; erasure removes DB and cache data;
       export is RLS-scoped and never returns another tenant's rows.
-      **Implemented (2026-12-16, pending final verification/commit):** config-driven
+      **Implemented (2026-12-16):** config-driven
       per-table retention (`RETENTION_*_DAYS`, disabled by default), Celery beat
       `run_retention_sweep` (daily) + admin `POST /api/v1/admin/retention/sweep`
       (`retention:write`, dry-run default). Tenant admin endpoints:
@@ -157,12 +158,16 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       table. Read endpoint `GET /api/v1/admin/audit-log/` requires the new
       `audit:read` scope and is mounted under the `admin` surface
       (`ENABLED_SURFACES` lists containing `admin` or `all`).
-- [ ] **4. Per-tenant fairness** — add `max_concurrency` to quota rules and a
+- [x] **4. Per-tenant fairness** — add `max_concurrency` to quota rules and a
       per-tenant semaphore alongside the existing global/provider bulkheads.
       Preserve fail-open semantics: a tenant cap sheds with `429`, never blocks
       other tenants or strands a half-open circuit-breaker permit. Acceptance: one
       tenant cannot exhaust `GLOBAL_MAX_CONCURRENCY`; permits are released on
       success, failure, fallback, shed, and stream cancellation.
+      **Implemented (2026-12-17):** `max_concurrency` quota rules (migration
+      `e1f2a3b4c5d6`), per-tenant semaphore in `BulkheadManager`, router passes
+      tenant id + cap to `acquire()`, permits released on success/failure/fallback/
+      shed/cancel, tenant cap sheds with `429` (hardened in `a384be3`).
 - [ ] **5. Webhook delivery hardening** — sign deliveries with HMAC-SHA256
       (`X-EchoGate-Signature`, delivery id, timestamp), add bounded exponential
       retries with jitter, and persist exhausted deliveries in a dead-letter
@@ -188,7 +193,8 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
 
 ### Phase 8 — Data plane & commercial surface
 
-**Status: ⏳ planned (opened 2026-11-17).** Expands what the gateway sells and
+**Status: 🚧 in progress (opened 2026-11-17; 8.2/8.3 landed, 8.4/8.5/8.6
+partially landed, 8.1 open).** Expands what the gateway sells and
 what a SaaS builder can do without standing up a second service. Every item
 reuses the existing auth, quota, metering, RLS, and observability layers.
 
@@ -207,8 +213,8 @@ reuses the existing auth, quota, metering, RLS, and observability layers.
       that provider (a present-but-unusable BYOK credential fails closed, never
       silently falls back); rotation is audited; a compromised key can be revoked
       without a redeploy.
-      **Implemented 2026-11-30** (security review still required before production)
-      — see [`docs/adr/0005-byok-provider-credentials.md`](adr/0005-byok-provider-credentials.md)
+      **Implemented 2026-11-30; security review closed 2026-12-17 and KEK rewrap
+      tooling landed** — see [`docs/adr/0005-byok-provider-credentials.md`](adr/0005-byok-provider-credentials.md)
       for the threat model, schema, delivery slices, and residual risks, and
       [`docs/BYOK.md`](BYOK.md) for operator guidance. Decisions
       already locked: separate `provider_credentials` resource (never reuse
@@ -221,33 +227,52 @@ reuses the existing auth, quota, metering, RLS, and observability layers.
       - [x] **Security review before production enablement** — threat model and
         residual risks are in ADR 0005 §Known limitations; the review is in
         [BYOK security review](security/byok-security-review.md) and is closed
-        (signed off 2026-12-17). KEK rotation/rewrap tooling remains a tracked
-        follow-up.
-      - [ ] **KEK rotation / rewrap tooling** — `key_version` is written from day
-        one, but there is no rewrap job (ADR 0005 §Known limitations).
-        Per-credential DEKs and HSM/KMS abstraction remain the documented
-        upgrade path.
+        (signed off 2026-12-17); KEK rewrap tooling landed 2026-12-17 (below).
+      - [x] **KEK rotation / rewrap tooling** *(2026-12-17)* — multi-version KEK
+        support (`BYOK_MASTER_KEY_V{n}`), `rewrap_secret` / `rewrap_all`, and admin
+        `POST /api/v1/admin/provider-credentials/kek/rewrap` (`byok:admin`, RLS
+        hardened in `1247022`). Active-write selection still uses the compile-time
+        `KEY_VERSION`; per-credential DEKs and HSM/KMS abstraction remain the
+        documented upgrade path.
 
-- [ ] **3. Per-tenant model allowlists and plan gating** — resolve an effective
+- [x] **3. Per-tenant model allowlists and plan gating** — resolve an effective
       model set per tenant/key, enforce it in `/chat/completions`, `/messages`, and
       `/v1/models`, and return `403` with the allowed set on violation. Acceptance:
       a plan cannot call a gated model through any surface; aliases resolve within
       the allowed set.
+      **Implemented (2026-12-17):** `tenant_model_allowlist` table + migration
+      `d1e2f3a4b5c6`, service and admin CRUD under `/api/v1/admin/tenant-models`,
+      enforcement on `/chat/completions` and `/messages` (`403` with the allowed
+      set; aliases resolve within the allowed set), and `/v1/models` filtered to the
+      tenant's effective set.
 - [ ] **4. Usage attribution metadata** — accept a bounded `metadata` object
       (customer id, feature, environment) on requests, persist it on traces and
       usage, and expose group-by aggregation in analytics. It must not affect cache
       keys or be interpreted as identity. Acceptance: dashboard can group spend by
       tag; metadata size is bounded; no free-form prompt text is accepted.
+      **Partially implemented (2026-12-17):** bounded `metadata` (max 16 keys,
+      4 KiB) on `/chat/completions` and `/messages`, persisted with `request_id` /
+      `trace_id` on `gateway_requests` and `llm_usage_logs` (migration
+      `f2a3b4c5d6e7`); traces API filters by `request_id`. Analytics group-by
+      aggregation over metadata remains open.
 - [ ] **5. Keys and tenant management UI** — pages built on the existing admin
       API for key create/list/rotate/revoke and per-tenant usage summary. Acceptance:
       plaintext is shown exactly once; scopes are enforced server-side; the UI never
       stores keys in browser storage.
+      **Partially implemented (2026-12-17):** `/admin/keys` console supports key
+      create/list/rotate/revoke with `X-Admin-Key`, server-enforced scopes, and
+      one-time plaintext display; per-tenant usage summary remains open.
 - [ ] **6. Pricing catalog correctness** — move pricing out of the hardcoded
       `PRICING_CONFIG` dict into a config/DB-backed catalog with cached read/write
       rates, and mark unpriced models as `cost_known=false` instead of silently
       pricing them at `$0` (several providers currently default to zero). Acceptance:
       analytics shows an "unpriced" bucket; cached-token costs are correct; a model
       can be re-priced without a code change.
+      **Partially implemented (2026-12-17):** pricing now loads from
+      `api/app/core/pricing_catalog.json` with provider aliases and cached
+      read/write token multipliers; `get_model_price_info` returns `cost_known`,
+      surfaced on `/v1/models`, and `reload_pricing_catalog()` reloads without a
+      code change. An "unpriced" bucket in analytics remains open.
 
 **Explicitly deferred from Phases 6–8:** OpenAI Responses API, Batch API,
 audio/image generation, and an in-repo MCP endpoint (the external MCP server

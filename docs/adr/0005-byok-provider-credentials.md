@@ -3,10 +3,10 @@
 ## Status
 Accepted (2026-11-30) — **all seven delivery slices implemented**. Owner: unassigned.
 Tracking: [`docs/ROADMAP.md` Phase 8](../ROADMAP.md#phase-8--data-plane--commercial-surface)
-— the seven slices below are done; the residual follow-ups (security review
-before production, KEK rotation/rewrap tooling) are tracked as open sub-items
-under Phase 8.2 in the roadmap, not here.
-Operator guide: [`docs/BYOK.md`](../BYOK.md). Security review complete
+— the seven slices below are done; the security review closed 2026-12-17 and KEK
+rewrap tooling landed 2026-12-17. Per-credential DEKs, configurable active KEK
+version selection, and HSM/KMS abstraction remain the documented upgrade path.
+Operator guide: [`docs/BYOK.md`](../BYOK.md). Security review
 ([`docs/security/byok-security-review.md`](../security/byok-security-review.md),
 2026-12-17); residual risks below remain.
 
@@ -139,9 +139,12 @@ as an identity.
 - **Cache hits are free for BYOK tenants.** This is desirable but must be stated
   in the product docs; a tenant may otherwise be surprised that a cached answer
   produced no provider charge.
-- **No KEK rotation tooling in the first slice.** `key_version` is written from day
-  one so rotation is possible later without a schema change, but the rewrap job is
-  deferred and documented as absent.
+- **KEK rotation tooling landed after the first slice.** Multi-version KEKs
+  (`BYOK_MASTER_KEY_V{n}`), `rewrap_secret` / `rewrap_all`, and the admin
+  `POST /api/v1/admin/provider-credentials/kek/rewrap` endpoint exist (see
+  [`docs/BYOK.md`](../BYOK.md#kek-rotation)). Active encryption still uses the
+  compile-time `KEY_VERSION`, and per-credential DEKs / HSM/KMS abstraction remain
+  future work.
 - **Provider terms of service vary.** Some providers restrict resale, sub-account
   use, or key sharing across organizations. This is a documentation/compliance
   concern per provider, not an implementation constraint, and belongs in the BYOK

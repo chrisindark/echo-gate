@@ -1,8 +1,9 @@
 # BYOK Security Review (2026-12-16)
 
 **Status: Closed — signed off 2026-12-17.** No unmitigated release blockers
-remain; KEK rotation/rewrap tooling remains a tracked follow-up (accepted
-residual), not a gate on production enablement.
+remain; KEK rewrap tooling landed 2026-12-17 and the rotation runbook is in
+[`docs/BYOK.md`](../BYOK.md#kek-rotation). Per-credential DEKs and HSM/KMS
+abstraction remain future work.
 
 Scope: Phase 8.2 per-tenant BYOK provider credentials (`provider_credentials`,
 `api/app/modules/provider_credentials/*`, router integration, guards, events,
@@ -52,8 +53,11 @@ providers, UI). This review covers code paths present on `staging` at commit
    returns 409.
 2. **Residual: host compromise out of scope (accepted).** KEK/process memory can
    decrypt secrets. Documented in ADR 0005 and BYOK docs.
-3. **Residual: no KEK rotation/rewrap tooling (accepted).** `key_version` stored
-   for future rotation; no rewrap job yet.
+3. **Residual: no KEK rotation/rewrap tooling (accepted at review time).**
+   `key_version` stored for future rotation; no rewrap job existed at sign-off.
+   *Resolved after review (2026-12-17):*
+   multi-version KEK support, `rewrap_secret` / `rewrap_all`, and the admin
+   `/api/v1/admin/provider-credentials/kek/rewrap` endpoint landed.
 4. **Residual: provider error-body logging variance (accepted, low).** Adapters
    redact known secret values when constructing/logging errors; they do not
    guarantee redaction of secrets not passed as `secret` (none expected). No
@@ -73,4 +77,5 @@ providers, UI). This review covers code paths present on `staging` at commit
 - [x] Independent security review sign-off by deployment owner (required before
       customer traffic) — this document is the sign-off.
 
-- [ ] KEK rotation/rewrap runbook and tooling (follow-up).
+- [x] KEK rotation/rewrap runbook and tooling (follow-up) — tooling landed
+      2026-12-17; runbook in [`docs/BYOK.md`](../BYOK.md#kek-rotation).
