@@ -1,11 +1,11 @@
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guards import api_key_auth_guard
+from app.core.guards import api_key_auth_guard, enforce_tenant_query_scope
 from app.core.responses import BaseAPIResponse
 from app.core.time_ranges import resolve_time_range
 from app.modules.shadow_cache.shadow_cache_schema import (
@@ -26,6 +26,7 @@ api_v1_router = APIRouter(prefix="/api/v1/shadow-cache", tags=["Shadow Cache"])
     dependencies=[Depends(api_key_auth_guard)],
 )
 def get_shadow_cache_summary(
+    http_request: Request,
     time_range: str | None = Query(
         None,
         description="Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
@@ -48,6 +49,7 @@ def get_shadow_cache_summary(
     resolved_start, resolved_end, resolved_range = resolve_time_range(
         time_range=time_range, start_time=start_time, end_time=end_time
     )
+    tenant_id = enforce_tenant_query_scope(http_request, tenant_id)
     service = ShadowCacheService(db_read)
     try:
         data = service.get_summary(
@@ -68,6 +70,7 @@ def get_shadow_cache_summary(
     dependencies=[Depends(api_key_auth_guard)],
 )
 def list_shadow_cache_evaluations(
+    http_request: Request,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     tenant_id: str | None = Query(None, description="Optional tenant ID filter"),
@@ -90,6 +93,7 @@ def list_shadow_cache_evaluations(
     resolved_start, resolved_end, _ = resolve_time_range(
         time_range=None, start_time=start_time, end_time=end_time
     )
+    tenant_id = enforce_tenant_query_scope(http_request, tenant_id)
     service = ShadowCacheService(db_read)
     try:
         items, total = service.get_evaluations(

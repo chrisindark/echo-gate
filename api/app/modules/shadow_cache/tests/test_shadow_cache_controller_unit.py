@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app.core.database import get_db
@@ -22,8 +23,16 @@ def mock_shadow_service():
     return MagicMock(spec=ShadowCacheService)
 
 
+def _tenant_auth(tenant_id: str):
+    def _dep(request: Request):
+        request.state.tenant_id = tenant_id
+        return True
+
+    return _dep
+
+
 def test_shadow_cache_controller_summary(mock_shadow_service):
-    app.dependency_overrides[api_key_auth_guard] = lambda: None
+    app.dependency_overrides[api_key_auth_guard] = _tenant_auth("t1")
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     now = datetime.now(UTC)
@@ -72,7 +81,7 @@ def test_shadow_cache_controller_summary(mock_shadow_service):
 
 
 def test_shadow_cache_controller_evaluations(mock_shadow_service):
-    app.dependency_overrides[api_key_auth_guard] = lambda: None
+    app.dependency_overrides[api_key_auth_guard] = _tenant_auth("t1")
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     now = datetime.now(UTC)

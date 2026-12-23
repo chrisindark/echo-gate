@@ -69,6 +69,8 @@ KNOWN_SCOPES: frozenset[str] = frozenset(
         # Tenant data retention/erasure (Phase 7.2).
         "retention:read",
         "retention:write",
+        # BYOK KEK rotation/rewrap operator endpoint.
+        "byok:admin",
     }
 )
 

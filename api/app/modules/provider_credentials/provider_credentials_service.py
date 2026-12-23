@@ -25,6 +25,7 @@ from app.core.events import (
     emit_byok_credential_created,
     emit_byok_credential_revoked,
 )
+from app.core.rls import system_rls_context
 from app.modules.provider_credentials.crypto import (
     KEY_VERSION,
     CredentialDecryptionError,
@@ -325,28 +326,32 @@ class ProviderCredentialService:
         with any configured KEK.
         """
         self._require_enabled()
-        with self._get_session() as session:
-            stmt = select(ProviderCredential).where(
-                ProviderCredential.is_active.is_(True)
-            )
-            if tenant_id is not None:
-                stmt = stmt.where(ProviderCredential.tenant_id == tenant_id)
-            rows = list(session.execute(stmt).scalars().all())
-
-        rewrapped = 0
-        skipped = 0
-        for record in rows:
-            if record.key_version == to_version:
-                skipped += 1
-                continue
-            try:
-                self.rewrap_credential(
-                    record.id, record.tenant_id, to_version=to_version
+        # Cross-tenant operator operation: an admin key request carries the
+        # ``anonymous`` RLS context, so the provider_credentials RLS policy
+        # would hide every other tenant's rows without the system context.
+        with system_rls_context():
+            with self._get_session() as session:
+                stmt = select(ProviderCredential).where(
+                    ProviderCredential.is_active.is_(True)
                 )
-                rewrapped += 1
-            except (CredentialRewrapError, ValueError):
-                skipped += 1
-        return rewrapped, skipped
+                if tenant_id is not None:
+                    stmt = stmt.where(ProviderCredential.tenant_id == tenant_id)
+                rows = list(session.execute(stmt).scalars().all())
+
+            rewrapped = 0
+            skipped = 0
+            for record in rows:
+                if record.key_version == to_version:
+                    skipped += 1
+                    continue
+                try:
+                    self.rewrap_credential(
+                        record.id, record.tenant_id, to_version=to_version
+                    )
+                    rewrapped += 1
+                except (CredentialRewrapError, ValueError):
+                    skipped += 1
+            return rewrapped, skipped
 
     @staticmethod
     def _touch_last_used(record: ProviderCredential) -> None:
