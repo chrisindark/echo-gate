@@ -70,13 +70,7 @@ providers, UI). This review covers code paths present on `staging` at commit
 - [x] Tenant RLS verified for `provider_credentials`.
 - [x] No plaintext secret in API responses, events, cache keys, or logs.
 - [x] Revocation tested.
-      <<<<<<< HEAD
 - [x] Independent security review sign-off by deployment owner (required before
       customer traffic) — this document is the sign-off.
-      \=======
-- [ ] Independent security review sign-off by deployment owner (required before
-      customer traffic).
-
-> > > > > > > 2e946ec8cb3c826241bf16d95e3622945fba30bc
 
 - [ ] KEK rotation/rewrap runbook and tooling (follow-up).
