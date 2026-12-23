@@ -101,14 +101,14 @@ class TestConstantsAndConfig(unittest.TestCase):
             os.environ.pop("VERSION", None)
             config.load()
             self.assertEqual(config.PROJECT_NAME, "echo-gate")
-            self.assertEqual(config.VERSION, "0.6.0")
+            self.assertEqual(config.VERSION, "0.7.0")
 
             # When empty string or whitespace, falls back to defaults
             os.environ["PROJECT_NAME"] = "   "
             os.environ["VERSION"] = ""
             config.load()
             self.assertEqual(config.PROJECT_NAME, "echo-gate")
-            self.assertEqual(config.VERSION, "0.6.0")
+            self.assertEqual(config.VERSION, "0.7.0")
 
             # When explicitly provided, honors the value
             os.environ["PROJECT_NAME"] = "custom-gateway"

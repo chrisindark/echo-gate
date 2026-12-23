@@ -98,6 +98,49 @@ def redact_secret(text: str, secret: str | None) -> str:
     return text
 
 
+def observed_upstream_limits(response: httpx.Response) -> dict[str, Any]:
+    """Summarize transient upstream limit signals without exposing fleet capacity.
+
+    Only the presence of rate-limit headers and a bounded numeric ``Retry-After``
+    are recorded; provider account remaining/limit counts are never forwarded.
+    """
+    observation: dict[str, Any] = {}
+    headers = getattr(response, "headers", None) or {}
+    retry_after = headers.get("retry-after") if hasattr(headers, "get") else None
+    if retry_after:
+        try:
+            seconds = int(float(retry_after.strip()))
+            observation["retry_after_seconds"] = max(0, min(seconds, 3600))
+        except (TypeError, ValueError):
+            pass
+    if any(
+        str(key).lower().startswith(("x-ratelimit", "ratelimit"))
+        for key in headers.keys()
+    ):
+        observation["rate_limit_headers_present"] = True
+    if getattr(response, "status_code", None) == 429:
+        observation["observed_throttle"] = True
+    return observation
+
+
+def http_exception_from_response(
+    response: httpx.Response,
+    detail: str,
+    status_code: int | None = None,
+) -> HTTPException:
+    """Build a provider HTTPException carrying transient limit observations."""
+    resolved_status = (
+        status_code
+        if status_code is not None
+        else getattr(response, "status_code", 502)
+    )
+    exc = HTTPException(status_code=resolved_status, detail=detail)
+    observation = observed_upstream_limits(response)
+    if observation:
+        exc.upstream_observation = observation
+    return exc
+
+
 def extract_http_error_detail(
     response: httpx.Response, fallback_msg: str, secret: str | None = None
 ) -> str:

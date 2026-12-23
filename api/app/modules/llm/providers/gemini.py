@@ -423,10 +423,13 @@ class GeminiProvider:
             )
         except errors.APIError as e:
             logger.error(f"Gemini API returned error: {e.code} - {e.message}")
-            raise HTTPException(
+            exc = HTTPException(
                 status_code=e.code,
                 detail=f"Gemini API error: {redact_secret(e.message, secret)}",
             )
+            if e.code == 429:
+                exc.upstream_observation = {"observed_throttle": True}
+            raise exc
         except Exception as e:
             logger.error(f"Failed to call Gemini API: {e}")
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")
@@ -629,10 +632,13 @@ class GeminiProvider:
             )
         except errors.APIError as e:
             logger.error(f"Gemini API returned error: {e.code} - {e.message}")
-            raise HTTPException(
+            exc = HTTPException(
                 status_code=e.code,
                 detail=f"Gemini API error: {redact_secret(e.message, secret)}",
             )
+            if e.code == 429:
+                exc.upstream_observation = {"observed_throttle": True}
+            raise exc
         except Exception as e:
             logger.error(f"Failed to call Gemini API: {e}")
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")

@@ -35,6 +35,7 @@ from app.modules.llm.providers.common import (
     extract_http_error_detail as _extract_http_error_detail,
 )
 from app.modules.llm.providers.common import (
+    http_exception_from_response,
     redact_secret,
     to_anthropic_content_blocks,
 )
@@ -382,7 +383,7 @@ class ClaudeProvider:
                 f"Claude API returned HTTP error: {e.response.status_code} - "
                 f"{redact_secret(e.response.text, key)}"
             )
-            raise HTTPException(status_code=e.response.status_code, detail=detail)
+            raise http_exception_from_response(e.response, detail)
         except Exception as e:
             logger.error(f"Failed to call Claude LLM: {e}")
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")
@@ -679,7 +680,7 @@ class ClaudeProvider:
                 f"Claude API returned HTTP error: {e.response.status_code} - "
                 f"{redact_secret(e.response.text, key)}"
             )
-            raise HTTPException(status_code=e.response.status_code, detail=detail)
+            raise http_exception_from_response(e.response, detail)
         except Exception as e:
             logger.error(f"Failed to call Claude LLM: {e}")
             raise HTTPException(status_code=502, detail=f"Bad Gateway: {e}")

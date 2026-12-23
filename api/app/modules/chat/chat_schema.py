@@ -450,6 +450,13 @@ class ChatCompletionResponse(BaseModel):
     # it never leaks into the response body or the OpenAPI schema. ``None`` means
     # "not resolved yet".
     _degradation_state: str | None = PrivateAttr(default=None)
+    # Caller-facing routing diagnostics: requested alias/model, candidate
+    # attempts (success/skipped/error and observed upstream throttle), and final
+    # resolved target. Private so the JSON body remains OpenAI-compatible; the
+    # controller exposes it via X-EchoGate-Route-Attempts / *-Resolved headers.
+    _routing_diagnostics: dict[str, Any] | None = PrivateAttr(default=None)
+    _resolved_provider: str | None = PrivateAttr(default=None)
+    _resolved_model: str | None = PrivateAttr(default=None)
 
 
 # --- Streaming Schemas & Helpers (OpenAI SSE Protocol) ---
@@ -495,6 +502,9 @@ class ChatCompletionChunk(BaseModel):
     # Set by the router on the first chunk only (see ChatCompletionResponse).
     # ``None`` means the chunk came from a cache path, not a provider.
     _degradation_state: str | None = PrivateAttr(default=None)
+    _routing_diagnostics: dict[str, Any] | None = PrivateAttr(default=None)
+    _resolved_provider: str | None = PrivateAttr(default=None)
+    _resolved_model: str | None = PrivateAttr(default=None)
 
 
 def format_sse_event(data: str | BaseModel | dict[str, Any]) -> str:

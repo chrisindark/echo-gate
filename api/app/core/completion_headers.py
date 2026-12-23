@@ -13,6 +13,7 @@ from fastapi import Request
 
 from app.core.config import config
 from app.core.constants import EchoGateHeaders
+from app.core.routing_diagnostics import serialize_routing_diagnostics
 from app.modules.prompt_optimization.prompt_optimization_schema import (
     PromptOptimizationConfig,
 )
@@ -127,6 +128,16 @@ def completion_headers(
         guard_header = guardrail.to_header_value()
         if guard_header:
             headers[EchoGateHeaders.GUARDRAIL_STATUS] = guard_header
+
+    routing = getattr(response, "_routing_diagnostics", None)
+    if routing:
+        headers[EchoGateHeaders.ROUTE_ATTEMPTS] = serialize_routing_diagnostics(routing)
+    resolved_provider = getattr(response, "_resolved_provider", None)
+    if resolved_provider:
+        headers[EchoGateHeaders.PROVIDER_RESOLVED] = str(resolved_provider)
+    resolved_model = getattr(response, "_resolved_model", None)
+    if resolved_model:
+        headers[EchoGateHeaders.MODEL_RESOLVED] = str(resolved_model)
 
     # A StreamingResponse replaces the injected Response, so quota headers have
     # to be re-applied to the stream's own header set.

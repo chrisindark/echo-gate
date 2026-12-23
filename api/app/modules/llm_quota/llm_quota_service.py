@@ -53,6 +53,15 @@ class QuotaStatus:
         return max(int(reset), 1)
 
 
+@dataclass(frozen=True)
+class QuotaSnapshot:
+    """Read-only caller quota view for preflight/UI display."""
+
+    status: QuotaStatus
+    uses_defaults: bool
+    available: bool
+
+
 class LlmQuotaService:
     redis_service: RedisService
     _session_factory: SessionFactory | None
@@ -289,6 +298,7 @@ class LlmQuotaService:
                 detail=f"Rate limit exceeded (Limit: {max_rpm} RPM)",
                 headers={
                     **quota.to_headers(),
+                    EchoGateHeaders.QUOTA_REASON: "rpm",
                     "Retry-After": str(quota.retry_after()),
                 },
             )
@@ -305,6 +315,7 @@ class LlmQuotaService:
                 detail=f"Token rate limit exceeded (Limit: {max_tpm} TPM)",
                 headers={
                     **quota.to_headers(),
+                    EchoGateHeaders.QUOTA_REASON: "tpm",
                     "Retry-After": str(quota.retry_after(tokens=True)),
                 },
             )
@@ -319,10 +330,74 @@ class LlmQuotaService:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail="Payment Required: Budget exhausted",
-                headers=quota.to_headers(),
+                headers={
+                    **quota.to_headers(),
+                    EchoGateHeaders.QUOTA_REASON: "budget",
+                },
             )
 
         return quota
+
+    async def peek_quota(
+        self,
+        api_key: str | None,
+        provider: str | None = None,
+        model: str | None = None,
+        user: str | None = None,
+        tenant_id: str | None = None,
+        bucket_id: str | None = None,
+    ) -> QuotaSnapshot:
+        """Read the caller's current quota window without incrementing it.
+
+        Uses the same bucket key as :meth:`check_quota` so the UI preview
+        matches the limits the guard will enforce. Redis failures fail open to
+        a full remaining budget with ``available=False`` so the caller can
+        still see configured limits.
+        """
+        max_rpm, max_tpm, _max_concurrency = await self.get_applicable_limits(
+            provider, model, user, tenant_id
+        )
+        uses_defaults = max_rpm is None and max_tpm is None
+        if max_rpm is None:
+            max_rpm = 10
+        if max_tpm is None:
+            max_tpm = 20000
+
+        redis_suffix = (
+            f"{bucket_id or api_key}:{provider or 'any'}:{model or 'any'}:"
+            f"{user or 'any'}"
+        )
+        rpm_key = f"rpm:{redis_suffix}"
+        tpm_key = f"tpm:{redis_suffix}"
+
+        available = True
+        used_rpm = 0
+        used_tpm = 0
+        try:
+            raw_rpm, raw_tpm = await asyncio.gather(
+                self.redis_service.get(rpm_key),
+                self.redis_service.get(tpm_key),
+            )
+            used_rpm = max(0, int(float(raw_rpm or 0)))
+            used_tpm = max(0, int(float(raw_tpm or 0)))
+        except Exception as e:
+            logger.error(f"Error in peek_quota reading counters: {e}")
+            available = False
+
+        reset_rpm_seconds, reset_tpm_seconds = await self._read_window_resets(
+            rpm_key, tpm_key
+        )
+        status = QuotaStatus(
+            limit_requests=int(max_rpm),
+            remaining_requests=max(0, int(max_rpm) - used_rpm),
+            reset_requests_seconds=reset_rpm_seconds,
+            limit_tokens=int(max_tpm),
+            remaining_tokens=max(0, int(max_tpm) - used_tpm),
+            reset_tokens_seconds=reset_tpm_seconds,
+        )
+        return QuotaSnapshot(
+            status=status, uses_defaults=uses_defaults, available=available
+        )
 
     async def _read_window_resets(self, rpm_key: str, tpm_key: str) -> tuple[int, int]:
         """Seconds until the RPM/TPM windows reset, defaulting to a full window."""

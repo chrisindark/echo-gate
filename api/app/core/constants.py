@@ -59,6 +59,8 @@ class EchoGateHeaders:
     BULKHEAD = "X-EchoGate-Bulkhead"
     MODEL_RESOLVED = "X-EchoGate-Model-Resolved"
     PROVIDER_RESOLVED = "X-EchoGate-Provider-Resolved"
+    ROUTE_ATTEMPTS = "X-EchoGate-Route-Attempts"
+    QUOTA_REASON = "X-EchoGate-Quota-Reason"
     ERROR_CODE = "X-EchoGate-Error-Code"
     RETRY_AFTER = "Retry-After"
     ACCEL_BUFFERING = "X-Accel-Buffering"
@@ -88,6 +90,8 @@ class EchoGateHeaders:
         BULKHEAD,
         MODEL_RESOLVED,
         PROVIDER_RESOLVED,
+        ROUTE_ATTEMPTS,
+        QUOTA_REASON,
         ERROR_CODE,
         RETRY_AFTER,
         PROMPT_OPTIMIZATION,

@@ -109,7 +109,8 @@ def test_models_endpoint_filters_disallowed_providers_for_anonymous(monkeypatch)
     anon_payload = client.get("/api/v1/models").json()
     anon_ids = {entry["id"] for entry in anon_payload["data"]}
     assert "openai/gpt-oss-20b" in anon_ids
-    assert "qwen/qwen3.8-27b:free" in anon_ids
+    assert "openai/gpt-oss-120b" in anon_ids
+    assert "z-ai/glm-5.3:free" in anon_ids
     assert "fast" in anon_ids
     assert "cheap" in anon_ids
     assert "quality" not in anon_ids
@@ -235,7 +236,7 @@ def test_anonymous_chat_allows_groq_and_openrouter_and_blocks_quality_alias(
         "/api/v1/chat/completions",
         json={
             "service_name": "openrouter",
-            "model": "qwen/qwen3.8-27b:free",
+            "model": "z-ai/glm-5.3:free",
             "messages": [{"role": "user", "content": "hi"}],
         },
     )

@@ -3714,6 +3714,64 @@
         "title": "CacheWarmupResponse",
         "type": "object"
       },
+      "CallerQuotaStatusResponse": {
+        "description": "Caller-scoped quota snapshot returned by GET /api/v1/chat/quota.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "rpm": {
+            "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "scope": {
+            "enum": [
+              "api_key",
+              "anonymous"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "tpm": {
+            "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "uses_defaults": {
+            "title": "Uses Defaults",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scope",
+          "uses_defaults",
+          "available",
+          "rpm",
+          "tpm"
+        ],
+        "title": "CallerQuotaStatusResponse",
+        "type": "object"
+      },
       "CandidateScore": {
         "properties": {
           "candidate": {
@@ -8002,6 +8060,35 @@
         "title": "QdrantSearchResponse",
         "type": "object"
       },
+      "QuotaWindow": {
+        "description": "One caller-scoped rate-limit window.",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "reset_seconds": {
+            "title": "Reset Seconds",
+            "type": "integer"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "used",
+          "remaining",
+          "reset_seconds"
+        ],
+        "title": "QuotaWindow",
+        "type": "object"
+      },
       "ReadinessStatus": {
         "description": "Whether the shadow telemetry supports switching to ``CACHE_MODE=active``.",
         "enum": [
@@ -9409,7 +9496,7 @@
   "info": {
     "description": "A FastAPI-based proxy for LLMs with Semantic Caching.",
     "title": "echo-gate",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -12582,6 +12669,104 @@
           }
         },
         "summary": "Estimate Chat Cost",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/chat/quota": {
+      "get": {
+        "description": "Caller-scoped RPM/TPM window snapshot without consuming a request.",
+        "operationId": "get_caller_quota_api_v1_chat_quota_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallerQuotaStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Caller Quota",
         "tags": [
           "Chat"
         ]

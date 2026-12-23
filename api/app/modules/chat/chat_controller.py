@@ -11,16 +11,19 @@ from app.core.completion_headers import (
     parse_timeout_budget,
 )
 from app.core.constants import CACHE_PREFER_INSTANT, EchoGateHeaders
-from app.core.dependencies import get_llm_router_service
+from app.core.dependencies import get_llm_quota_service, get_llm_router_service
 from app.core.error_classification import classify_provider_error
 from app.core.error_envelopes import OPENAI_ERROR_RESPONSES
 from app.core.guards import (
     api_key_auth_optional_guard,
     enforce_anonymous_provider_access,
+    get_anonymous_bucket_id,
     llm_quota_guard,
     require_admin_scope,
 )
 from app.core.responses import BaseAPIResponse
+from app.core.rls import ANONYMOUS_TENANT
+from app.core.routing_diagnostics import get_routing_diagnostics
 from app.modules.admin.admin_api_keys_service import AdminKeyIdentity
 from app.modules.chat.chat_estimate_service import chat_estimate_service
 from app.modules.chat.chat_schema import (
@@ -33,6 +36,11 @@ from app.modules.chat.chat_schema import (
     format_sse_event,
 )
 from app.modules.llm.llm_router_service import LlmRouterService
+from app.modules.llm_quota.llm_quota_schema import (
+    CallerQuotaStatusResponse,
+    QuotaWindow,
+)
+from app.modules.llm_quota.llm_quota_service import LlmQuotaService
 from app.modules.tenant_policy.tenant_model_allowlist_service import (
     tenant_model_allowlist_service,
 )
@@ -116,6 +124,54 @@ cache_admin_router = APIRouter(prefix="/api/v1/chat", tags=["Chat"])
 # shared anonymous cache scope through them.
 RequireCacheRead = require_admin_scope("cache:read")
 RequireCacheWrite = require_admin_scope("cache:write")
+
+
+@api_v1_router.get(
+    "/quota",
+    response_model=CallerQuotaStatusResponse,
+    dependencies=[Depends(api_key_auth_optional_guard)],
+)
+async def get_caller_quota(
+    http_request: Request,
+    provider: str | None = None,
+    model: str | None = None,
+    llm_quota_service: LlmQuotaService = Depends(get_llm_quota_service),
+) -> CallerQuotaStatusResponse:
+    """Caller-scoped RPM/TPM window snapshot without consuming a request."""
+    api_key = getattr(http_request.state, "api_key", None)
+    user = getattr(http_request.state, "user_id", None) or getattr(
+        http_request.state, "user", None
+    )
+    tenant_id = getattr(http_request.state, "tenant_id", None) or ANONYMOUS_TENANT
+    bucket_id = api_key or get_anonymous_bucket_id(http_request)
+    snapshot = await llm_quota_service.peek_quota(
+        api_key=api_key,
+        provider=provider,
+        model=model,
+        user=user,
+        tenant_id=tenant_id,
+        bucket_id=bucket_id,
+    )
+    status = snapshot.status
+    return CallerQuotaStatusResponse(
+        scope="api_key" if api_key else "anonymous",
+        provider=provider,
+        model=model,
+        uses_defaults=snapshot.uses_defaults,
+        available=snapshot.available,
+        rpm=QuotaWindow(
+            limit=status.limit_requests,
+            used=max(0, status.limit_requests - status.remaining_requests),
+            remaining=status.remaining_requests,
+            reset_seconds=status.reset_requests_seconds,
+        ),
+        tpm=QuotaWindow(
+            limit=status.limit_tokens,
+            used=max(0, status.limit_tokens - status.remaining_tokens),
+            remaining=status.remaining_tokens,
+            reset_seconds=status.reset_tokens_seconds,
+        ),
+    )
 
 
 @api_v1_router.post(
@@ -245,6 +301,7 @@ async def create_chat_completion(
                 logger.error(f"Error during streaming completion: {e}")
                 provider = request.service_name or "upstream"
                 classified = classify_provider_error(e, provider)
+                route_attempts = get_routing_diagnostics(e)
                 error_payload = {
                     "error": {
                         "message": classified["message"],
@@ -254,6 +311,9 @@ async def create_chat_completion(
                         "code": classified["status_code"],
                         "error_code": classified["error_code"],
                         "provider": classified["provider"],
+                        **(
+                            {"route_attempts": route_attempts} if route_attempts else {}
+                        ),
                     }
                 }
                 yield format_sse_event(error_payload)

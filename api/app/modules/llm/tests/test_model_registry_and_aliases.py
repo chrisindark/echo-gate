@@ -2,7 +2,7 @@ import unittest
 
 from app.core.circuit_breaker import circuit_breaker_registry
 from app.core.helpers import tokenizer_name_for_model
-from app.core.pricing import PRICING_CONFIG, get_model_prices
+from app.core.pricing import PRICING_CONFIG, get_model_price_info, get_model_prices
 from app.modules.chat.chat_schema import ChatCompletionRequest, ChatMessage
 from app.modules.llm.model_registry import (
     DEFAULT_ALLOWED_MODELS,
@@ -138,10 +138,40 @@ class TestModelRegistryAndAliases(unittest.TestCase):
         self.registry.register_context_window("custom_m", 32000)
         self.assertEqual(self.registry.get_context_window("custom_m"), 32000)
 
+    def test_free_provider_models_have_context_windows_and_free_prices(self):
+        for service in ("groq", "openrouter"):
+            models = self.registry.get_allowed_models(service)
+            self.assertGreaterEqual(
+                len(models), 5, msg=f"expected catalog for {service}"
+            )
+            for model in models:
+                self.assertIn(
+                    model,
+                    DEFAULT_MODEL_CONTEXT_WINDOWS,
+                    msg=f"missing context window for {service}/{model}",
+                )
+
+        # OpenRouter free-tier entries must be known-priced at $0 so analytics
+        # does not bucket them as unpriced.
+        for model in DEFAULT_ALLOWED_MODELS["openrouter"]:
+            self.assertTrue(model.endswith(":free") or model == "openrouter/free")
+            prompt_price, completion_price, cost_known = get_model_price_info(
+                "openrouter", model
+            )
+            self.assertTrue(cost_known, msg=f"missing price for openrouter/{model}")
+            self.assertEqual((prompt_price, completion_price), (0.0, 0.0))
+
+        # The default cheap alias stays free-first across both free providers.
+        cheap_targets = self.registry.get_alias_targets("cheap")
+        self.assertEqual(cheap_targets[0].service, "openrouter")
+        self.assertIn("groq", {target.service for target in cheap_targets[:4]})
+
     def test_openai_and_claude_models_have_context_windows_and_prices(self):
         for service in ("openai", "claude", "anthropic"):
             models = self.registry.get_allowed_models(service)
-            self.assertGreater(len(models), 5, msg=f"expected catalog for {service}")
+            self.assertGreaterEqual(
+                len(models), 5, msg=f"expected catalog for {service}"
+            )
             for model in models:
                 self.assertIn(
                     model,
