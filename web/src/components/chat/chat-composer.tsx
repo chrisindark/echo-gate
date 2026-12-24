@@ -98,7 +98,7 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(
             placeholder={placeholder}
             disabled={disabled}
             rows={1}
-            className="w-full resize-none bg-transparent px-4 py-3 pr-12 text-sm text-foreground placeholder:text-muted-foreground outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full resize-none bg-transparent px-3 py-2.5 pr-10 text-sm text-foreground placeholder:text-muted-foreground outline-none disabled:cursor-not-allowed disabled:opacity-60"
             style={{ minHeight: 44 }}
           />
           {value && !loading && (
@@ -112,7 +112,7 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(
             </button>
           )}
         </div>
-        <div className="flex items-center justify-between gap-2 border-t border-border/60 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 border-t border-border/60 px-2.5 py-1.5">
           <span className="min-w-0 truncate text-[11px] text-muted-foreground">
             {hint ?? 'Enter to send · Shift+Enter for newline'}
           </span>

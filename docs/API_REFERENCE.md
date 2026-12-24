@@ -158,7 +158,8 @@ schemas and full parameter lists live in `/docs`.
 | `GET`    | `/api/v1/conversations/{conversation_id}`      | Thread with messages.                                     |
 | `PATCH`  | `/api/v1/conversations/{conversation_id}`      | Rename.                                                   |
 | `DELETE` | `/api/v1/conversations/{conversation_id}`      | Cascade delete.                                           |
-| `POST`   | `/api/v1/conversations/{conversation_id}/chat` | History-aware completion; persists both turns atomically. |
+| `POST`   | `/api/v1/conversations/{conversation_id}/chat` | History-aware completion; persists both turns atomically. Optional `replace_from_message_id` replays from a user turn and replaces it and all later turns. |
+| `PATCH`  | `/api/v1/conversations/{conversation_id}/messages/{message_id}` | Edit an assistant message in place without changing message order. |
 
 ### Health and root
 

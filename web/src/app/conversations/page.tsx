@@ -22,7 +22,11 @@ import {
   MessagesSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Check,
+  Pencil,
   RefreshCw,
+  RotateCcw,
+  Send,
   Settings2,
   Sparkles,
   Square,
@@ -88,6 +92,7 @@ import {
   deleteConversation,
   fetchConversations,
   getConversation,
+  updateConversationMessage,
   updateConversationTitle,
 } from '@/lib/conversations';
 
@@ -178,6 +183,33 @@ interface ChatTurnMessage {
   routing?: RoutingDiagnostics | null;
   isStreaming?: boolean;
   createdAt?: string;
+  persisted?: boolean;
+  isError?: boolean;
+  retryReplaceFromId?: string;
+  rollbackMessages?: ChatTurnMessage[];
+}
+
+interface SubmitOverrides {
+  provider?: string;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  stream?: boolean;
+  thinking?: boolean;
+  thinkingBudget?: number;
+  promptOptimization?: boolean;
+  disableLog?: boolean;
+  redactPii?: boolean;
+  guardrailsMode?: GuardrailUiMode;
+  guardrailsInstruction?: string;
+  responseFormatType?: 'text' | 'json_object' | 'json_schema';
+  schemaName?: string;
+  strictSchema?: boolean;
+  schemaContent?: string;
+  replaceFromIndex?: number;
+  replaceFromMessageId?: string;
+  bypassCache?: boolean;
+  rollbackMessages?: ChatTurnMessage[];
 }
 
 interface SubmitOverrides {
@@ -314,6 +346,9 @@ export default function ChatPage() {
   );
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [rawViewMap, setRawViewMap] = useState<Record<string, boolean>>({});
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState<string>('');
+  const [editError, setEditError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [lastLatency, setLastLatency] = useState<number | null>(null);
   const isDesktopParams = useMediaQuery('(min-width: 1024px)');
@@ -401,6 +436,7 @@ export default function ChatPage() {
       try {
         setLoading(true);
         const conv = await getConversation(conversationId, apiKey, accessToken);
+        activeConversationIdRef.current = conv.id;
         setActiveConversationId(conv.id);
 
         const mapped: ChatTurnMessage[] = conv.messages.map((m) => ({
@@ -408,8 +444,12 @@ export default function ChatPage() {
           role: m.role,
           content: m.content,
           createdAt: m.created_at,
+          persisted: true,
         }));
         setMessages(mapped);
+        setEditingMessageId(null);
+        setEditingDraft('');
+        setEditError(null);
 
         window.history.replaceState({}, '', `/conversations?c=${conv.id}`);
       } catch (err) {
@@ -450,11 +490,13 @@ export default function ChatPage() {
             id: 'hash-user-' + hash,
             role: 'user',
             content: originalPrompt,
+            persisted: false,
           };
           const assistantMsg: ChatTurnMessage = {
             id: 'hash-asst-' + hash,
             role: 'assistant',
             content: log.response_text || '',
+            persisted: false,
             cacheStatus: 'DB RECOVERED',
             cacheInfo: {
               source: 'database',
@@ -572,9 +614,13 @@ export default function ChatPage() {
     if (loading && abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
+    activeConversationIdRef.current = null;
     setActiveConversationId(null);
     setMessages([]);
     setPrompt('');
+    setEditingMessageId(null);
+    setEditingDraft('');
+    setEditError(null);
     window.history.replaceState({}, '', '/conversations');
   };
 
@@ -644,8 +690,15 @@ export default function ChatPage() {
     const effectiveSchemaName = overrides.schemaName ?? schemaName;
     const effectiveStrictSchema = overrides.strictSchema ?? strictSchema;
     const effectiveSchemaContent = overrides.schemaContent ?? schemaContent;
+    const replaceFromIndex = overrides.replaceFromIndex;
+    const replaceFromMessageId = overrides.replaceFromMessageId;
+    const bypassCache = Boolean(overrides.bypassCache);
+    const rollbackMessages = overrides.rollbackMessages;
 
     setLoading(true);
+    setEditingMessageId(null);
+    setEditingDraft('');
+    setEditError(null);
 
     let currentConvId = activeConversationId;
     if (!currentConvId) {
@@ -654,6 +707,7 @@ export default function ChatPage() {
           userText.length > 35 ? userText.slice(0, 35) + '...' : userText;
         const newConv = await createConversation(title, apiKey, accessToken);
         currentConvId = newConv.id;
+        activeConversationIdRef.current = currentConvId;
         setActiveConversationId(currentConvId);
         setConversations((prev) => [newConv, ...prev]);
         window.history.replaceState(
@@ -666,12 +720,13 @@ export default function ChatPage() {
       }
     }
 
-    const userMsgId = 'user-' + Date.now();
+    const userMsgId = replaceFromMessageId ?? 'user-' + Date.now();
     const userMsg: ChatTurnMessage = {
       id: userMsgId,
       role: 'user',
       content: userText,
       createdAt: new Date().toISOString(),
+      persisted: Boolean(replaceFromMessageId),
     };
 
     const assistantMsgId = 'assistant-' + Date.now();
@@ -684,19 +739,88 @@ export default function ChatPage() {
       isStreaming: effectiveStream,
       isThinkingOpen: true,
       createdAt: new Date().toISOString(),
+      persisted: false,
+      retryReplaceFromId: replaceFromMessageId,
+      rollbackMessages,
     };
 
-    setMessages((prev) => [...prev, userMsg, assistantMsg]);
+    setMessages((prev) =>
+      replaceFromIndex !== undefined
+        ? [...prev.slice(0, replaceFromIndex), userMsg, assistantMsg]
+        : [...prev, userMsg, assistantMsg]
+    );
 
     const startTime = performance.now();
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
     let requestRouting: RoutingDiagnostics | null = null;
+    let turnSucceeded = false;
+
+    const syncTailMessageIds = async (convId: string) => {
+      try {
+        const conv = await getConversation(convId, apiKey, accessToken);
+        if (activeConversationIdRef.current !== convId) return;
+        const dbMsgs = conv.messages;
+        if (dbMsgs.length < 2) {
+          throw new Error('Persisted conversation has no recent turn to sync');
+        }
+        const dbUser = dbMsgs[dbMsgs.length - 2];
+        const dbAssistant = dbMsgs[dbMsgs.length - 1];
+        if (dbUser.role !== 'user' || dbAssistant.role !== 'assistant') {
+          throw new Error(
+            'Persisted conversation tail is not a user/assistant pair'
+          );
+        }
+
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id === userMsgId) {
+              return {
+                ...m,
+                id: dbUser.id,
+                createdAt: dbUser.created_at,
+                persisted: true,
+              };
+            }
+            if (m.id === assistantMsgId) {
+              return {
+                ...m,
+                id: dbAssistant.id,
+                createdAt: dbAssistant.created_at,
+                persisted: true,
+                retryReplaceFromId: undefined,
+                rollbackMessages: undefined,
+              };
+            }
+            return m;
+          })
+        );
+      } catch (syncErr) {
+        console.error('Failed to sync persisted message IDs:', syncErr);
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id === userMsgId) {
+              return { ...m, persisted: false };
+            }
+            if (m.id === assistantMsgId) {
+              return {
+                ...m,
+                persisted: false,
+                retryReplaceFromId: undefined,
+                rollbackMessages: undefined,
+              };
+            }
+            return m;
+          })
+        );
+      }
+    };
 
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         ...buildAuthHeaders(apiKey, accessToken),
+        ...(bypassCache ? { 'X-EchoGate-Cache': 'bypass' } : {}),
       };
 
       const guardrailsPayload = buildGuardrailsPayload(
@@ -719,6 +843,9 @@ export default function ChatPage() {
         prompt_optimization: effectivePromptOptimization,
         disable_log: effectiveDisableLog,
         redact_pii: effectiveRedactPii,
+        ...(replaceFromMessageId && currentConvId
+          ? { replace_from_message_id: replaceFromMessageId }
+          : {}),
         ...(guardrailsPayload !== undefined
           ? { guardrails: guardrailsPayload }
           : {}),
@@ -739,6 +866,9 @@ export default function ChatPage() {
                     content:
                       'Error: Invalid JSON Schema syntax. Please correct schema in Settings.',
                     isStreaming: false,
+                    isError: true,
+                    retryReplaceFromId: replaceFromMessageId,
+                    rollbackMessages,
                   }
                 : m
             )
@@ -790,7 +920,11 @@ export default function ChatPage() {
         } catch {
           // ignore
         }
-        errorMsg = enrichErrorWithDiagnostics(errorMsg, res.status, res.headers);
+        errorMsg = enrichErrorWithDiagnostics(
+          errorMsg,
+          res.status,
+          res.headers
+        );
         throw new Error(errorMsg);
       }
 
@@ -923,6 +1057,9 @@ export default function ChatPage() {
           )
         );
         setLastLatency(finalLatency);
+        if (accumulatedText) {
+          turnSucceeded = true;
+        }
       } else {
         // Non-streaming response
         const data = await res.json();
@@ -976,6 +1113,26 @@ export default function ChatPage() {
           )
         );
         setLastLatency(latencyMs);
+        if (assistantContent) {
+          turnSucceeded = true;
+        }
+      }
+
+      if (turnSucceeded) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  retryReplaceFromId: undefined,
+                  rollbackMessages: undefined,
+                }
+              : m
+          )
+        );
+      }
+      if (turnSucceeded && currentConvId && !effectiveDisableLog) {
+        await syncTailMessageIds(currentConvId);
       }
     } catch (err: unknown) {
       const errorMsg =
@@ -993,6 +1150,9 @@ export default function ChatPage() {
                 content: m.content ? m.content : `Error: ${errorMsg}`,
                 routing: requestRouting ?? m.routing,
                 isStreaming: false,
+                isError: true,
+                retryReplaceFromId: replaceFromMessageId,
+                rollbackMessages,
               }
             : m
         )
@@ -1013,6 +1173,116 @@ export default function ChatPage() {
     if (!userText) return;
     setPrompt('');
     await submitMessage(userText);
+  };
+
+  const handleStartEdit = (msg: ChatTurnMessage) => {
+    if (loading) return;
+    setEditingMessageId(msg.id);
+    setEditingDraft(msg.content);
+    setEditError(null);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingMessageId(null);
+    setEditingDraft('');
+    setEditError(null);
+  };
+
+  const handleSaveAssistantEdit = async (msg: ChatTurnMessage) => {
+    const nextText = editingDraft.trim();
+    if (
+      !nextText ||
+      loading ||
+      !activeConversationId ||
+      !msg.persisted ||
+      disableLog
+    ) {
+      return;
+    }
+    setLoading(true);
+    setEditError(null);
+    try {
+      const updated = await updateConversationMessage(
+        activeConversationId,
+        msg.id,
+        nextText,
+        apiKey,
+        accessToken
+      );
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id
+            ? {
+                ...m,
+                content: updated.content,
+                createdAt: updated.created_at,
+              }
+            : m
+        )
+      );
+      setEditingMessageId(null);
+      setEditingDraft('');
+    } catch (err: unknown) {
+      setEditError(
+        err instanceof Error ? err.message : 'Failed to update message'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApplyEdit = async (msg: ChatTurnMessage, msgIndex: number) => {
+    const nextText = editingDraft.trim();
+    if (!nextText || loading || !activeModel) return;
+    const existingNext = messages[msgIndex + 1];
+    const replaceFromMessageId = msg.persisted ? msg.id : undefined;
+    const rollbackMessages = replaceFromMessageId
+      ? (existingNext?.rollbackMessages ?? messages)
+      : undefined;
+
+    await submitMessage(nextText, {
+      replaceFromIndex: msgIndex,
+      replaceFromMessageId,
+      bypassCache: true,
+      rollbackMessages,
+    });
+  };
+
+  const handleRetryAssistant = async (
+    assistantMsg: ChatTurnMessage,
+    assistantIndex: number
+  ) => {
+    if (loading || !activeModel) return;
+    let userIndex = -1;
+    for (let i = assistantIndex - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'user') {
+        userIndex = i;
+        break;
+      }
+    }
+    if (userIndex === -1) return;
+    const userMsg = messages[userIndex];
+    const replaceFromMessageId =
+      assistantMsg.retryReplaceFromId ??
+      (userMsg.persisted ? userMsg.id : undefined);
+    const rollbackMessages =
+      assistantMsg.rollbackMessages ??
+      (replaceFromMessageId ? messages : undefined);
+
+    await submitMessage(userMsg.content, {
+      replaceFromIndex: userIndex,
+      replaceFromMessageId,
+      bypassCache: true,
+      rollbackMessages,
+    });
+  };
+
+  const handleRestoreMessages = (snapshot: ChatTurnMessage[]) => {
+    if (loading) return;
+    setEditingMessageId(null);
+    setEditingDraft('');
+    setEditError(null);
+    setMessages(snapshot);
   };
 
   const isJsonText = (text: string) => {
@@ -1060,7 +1330,7 @@ export default function ChatPage() {
       {/* Main Chat View */}
       <main className="flex-1 flex flex-col h-full relative bg-background overflow-hidden min-w-0">
         {/* Conversations Top Bar */}
-        <header className="h-14 border-b border-border bg-card/40 backdrop-blur-xs px-4 md:px-6 flex items-center justify-between shrink-0 select-none">
+        <header className="h-12 md:h-14 border-b border-border bg-card/40 backdrop-blur-xs px-2.5 sm:px-3 md:px-4 flex items-center justify-between shrink-0 select-none">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -1191,7 +1461,7 @@ export default function ChatPage() {
         {/* Message Feed */}
         <div
           ref={feedRef}
-          className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 min-w-0"
+          className="flex-1 overflow-y-auto px-2 py-3 sm:px-3 md:px-4 md:py-4 space-y-4 min-w-0"
           aria-busy={loading}
         >
           {messages.length === 0 && !loading && (
@@ -1212,25 +1482,110 @@ export default function ChatPage() {
             </motion.div>
           )}
 
-          <div className="max-w-3xl mx-auto space-y-6">
-            {messages.map((msg) => {
+          <div className="max-w-3xl mx-auto space-y-4">
+            {messages.map((msg, msgIndex) => {
               if (msg.role === 'user') {
+                const isEditing = editingMessageId === msg.id;
+                const hasLaterMessages = msgIndex < messages.length - 1;
+                const canEditUser =
+                  !disableLog &&
+                  (Boolean(msg.persisted) ||
+                    !activeConversationId ||
+                    Boolean(messages[msgIndex + 1]?.isError));
                 return (
                   <motion.div
                     key={msg.id}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex flex-col items-end gap-1.5 min-w-0"
+                    className="flex flex-col items-end gap-1 min-w-0"
                   >
-                    <div className="bg-primary text-primary-foreground px-5 py-3.5 rounded-2xl rounded-tr-sm max-w-[85%] min-w-0 text-base shadow-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                      {msg.content}
-                    </div>
-                    <CopyButton
-                      text={msg.content}
-                      label="Copy prompt"
-                      title="Copy prompt"
-                      className="border-transparent bg-transparent px-1.5 py-0.5"
-                    />
+                    {isEditing ? (
+                      <div className="w-full max-w-[96%] sm:max-w-[90%] rounded-xl rounded-tr-sm border border-primary/40 bg-card p-2.5 shadow-sm space-y-2">
+                        <textarea
+                          value={editingDraft}
+                          onChange={(e) => setEditingDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              handleCancelEdit();
+                            } else if (
+                              e.key === 'Enter' &&
+                              (e.metaKey || e.ctrlKey)
+                            ) {
+                              e.preventDefault();
+                              void handleApplyEdit(msg, msgIndex);
+                            }
+                          }}
+                          rows={Math.min(
+                            10,
+                            Math.max(2, editingDraft.split('\n').length)
+                          )}
+                          autoFocus
+                          aria-label="Edit prompt"
+                          className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary/50 leading-relaxed"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted-foreground">
+                            {hasLaterMessages
+                              ? 'Bypasses cache · replaces later turns on success'
+                              : 'Bypasses cache'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleCancelEdit}
+                              className="px-2.5 py-1 rounded-md border border-border text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleApplyEdit(msg, msgIndex)
+                              }
+                              disabled={
+                                loading || !activeModel || !editingDraft.trim()
+                              }
+                              className={cn(
+                                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
+                                !loading && activeModel && editingDraft.trim()
+                                  ? 'bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer'
+                                  : 'bg-muted text-muted-foreground cursor-not-allowed'
+                              )}
+                            >
+                              <Send className="w-3 h-3" />
+                              Save &amp; Send
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="bg-primary text-primary-foreground px-3.5 py-2.5 rounded-xl rounded-tr-sm max-w-[92%] sm:max-w-[88%] min-w-0 text-sm sm:text-base shadow-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                          {msg.content}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {canEditUser && (
+                            <button
+                              type="button"
+                              onClick={() => handleStartEdit(msg)}
+                              disabled={loading}
+                              title="Edit and replay prompt"
+                              className="inline-flex items-center gap-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          <CopyButton
+                            text={msg.content}
+                            label="Copy prompt"
+                            title="Copy prompt"
+                            className="border-transparent bg-transparent px-1.5 py-0.5"
+                          />
+                        </div>
+                      </>
+                    )}
                   </motion.div>
                 );
               }
@@ -1239,6 +1594,29 @@ export default function ChatPage() {
               const isJson = isJsonText(msg.content);
               const formatted = isJson ? formatJson(msg.content) : null;
               const isRaw = rawViewMap[msg.id] ?? false;
+              let precedingUser: ChatTurnMessage | undefined;
+              for (let i = msgIndex - 1; i >= 0; i -= 1) {
+                if (messages[i].role === 'user') {
+                  precedingUser = messages[i];
+                  break;
+                }
+              }
+              const hasPrecedingUser = Boolean(precedingUser);
+              const canRetryAssistant =
+                !disableLog &&
+                hasPrecedingUser &&
+                (Boolean(msg.isError) ||
+                  !activeConversationId ||
+                  Boolean(msg.retryReplaceFromId) ||
+                  Boolean(precedingUser?.persisted));
+              const canEditAssistant = Boolean(
+                msg.persisted &&
+                !msg.isError &&
+                !msg.isStreaming &&
+                !disableLog &&
+                activeConversationId
+              );
+              const isEditingAssistant = editingMessageId === msg.id;
 
               return (
                 <motion.div
@@ -1247,7 +1625,12 @@ export default function ChatPage() {
                   animate={{ opacity: 1, y: 0 }}
                   className="flex justify-start w-full"
                 >
-                  <div className="bg-card border border-border px-5 py-4 rounded-2xl rounded-tl-sm max-w-[95%] shadow-sm w-full space-y-3">
+                  <div
+                    className={cn(
+                      'bg-card border px-3 py-3 sm:px-4 sm:py-3.5 rounded-xl rounded-tl-sm shadow-sm w-full min-w-0 space-y-2.5',
+                      msg.isError ? 'border-destructive/40' : 'border-border'
+                    )}
+                  >
                     {/* Metadata Header Badges */}
                     {(msg.cacheStatus ||
                       msg.latency !== null ||
@@ -1412,7 +1795,67 @@ export default function ChatPage() {
                     )}
 
                     {/* Assistant Content Output */}
-                    {msg.isStreaming && !msg.content ? (
+                    {isEditingAssistant ? (
+                      <div className="space-y-2">
+                        <textarea
+                          value={editingDraft}
+                          onChange={(e) => setEditingDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              handleCancelEdit();
+                            } else if (
+                              e.key === 'Enter' &&
+                              (e.metaKey || e.ctrlKey)
+                            ) {
+                              e.preventDefault();
+                              void handleSaveAssistantEdit(msg);
+                            }
+                          }}
+                          rows={Math.min(
+                            12,
+                            Math.max(3, editingDraft.split('\n').length)
+                          )}
+                          autoFocus
+                          aria-label="Edit response"
+                          className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary/50 leading-relaxed"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted-foreground">
+                            Saves this response in place without re-running the
+                            model
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleCancelEdit}
+                              className="px-2.5 py-1 rounded-md border border-border text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveAssistantEdit(msg)}
+                              disabled={loading || !editingDraft.trim()}
+                              className={cn(
+                                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
+                                !loading && editingDraft.trim()
+                                  ? 'bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer'
+                                  : 'bg-muted text-muted-foreground cursor-not-allowed'
+                              )}
+                            >
+                              <Check className="w-3 h-3" />
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                        {editError && (
+                          <p className="text-xs text-destructive">
+                            {editError}
+                          </p>
+                        )}
+                      </div>
+                    ) : msg.isStreaming && !msg.content ? (
                       <div className="flex gap-1.5 items-center text-muted-foreground py-2">
                         <motion.div
                           animate={{ opacity: [0.4, 1, 0.4] }}
@@ -1446,6 +1889,46 @@ export default function ChatPage() {
                             Structured JSON
                           </span>
                           <div className="flex items-center gap-1">
+                            {!msg.isStreaming && msg.rollbackMessages && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleRestoreMessages(msg.rollbackMessages!)
+                                }
+                                disabled={loading}
+                                title="Restore previous messages from before failed replay"
+                                className="px-2 py-0.5 rounded bg-muted/70 hover:bg-muted text-[11px] text-foreground flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                Restore
+                              </button>
+                            )}
+                            {canEditAssistant && (
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(msg)}
+                                disabled={loading}
+                                title="Edit saved response"
+                                className="px-2 py-0.5 rounded bg-muted/70 hover:bg-muted text-[11px] text-foreground flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                Edit
+                              </button>
+                            )}
+                            {canRetryAssistant && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRetryAssistant(msg, msgIndex)
+                                }
+                                disabled={loading || !activeModel}
+                                title="Retry with current provider/model (bypasses cache)"
+                                className="px-2 py-0.5 rounded bg-muted/70 hover:bg-muted text-[11px] text-foreground flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                Retry
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
@@ -1485,7 +1968,52 @@ export default function ChatPage() {
                           isStreaming={msg.isStreaming}
                         />
                         {!msg.isStreaming && msg.content && (
-                          <div className="mt-2 flex justify-end">
+                          <div className="mt-2 flex flex-wrap items-center justify-end gap-1">
+                            {msg.rollbackMessages && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleRestoreMessages(msg.rollbackMessages!)
+                                }
+                                disabled={loading}
+                                title="Restore previous messages from before failed replay"
+                                className="inline-flex items-center gap-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Restore previous</span>
+                              </button>
+                            )}
+                            {canEditAssistant && (
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(msg)}
+                                disabled={loading}
+                                title="Edit saved response"
+                                className="inline-flex items-center gap-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                            {canRetryAssistant && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRetryAssistant(msg, msgIndex)
+                                }
+                                disabled={loading || !activeModel}
+                                title="Retry with current provider/model (bypasses cache)"
+                                className={cn(
+                                  'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer',
+                                  msg.isError
+                                    ? 'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15'
+                                    : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'
+                                )}
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                <span>Retry</span>
+                              </button>
+                            )}
                             <CopyButton
                               text={msg.content}
                               label="Copy response"
@@ -1531,7 +2059,7 @@ export default function ChatPage() {
         )}
 
         {/* Input Bar */}
-        <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-gradient-to-t from-background via-background/95 to-transparent pt-4">
+        <div className="px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:px-4 bg-gradient-to-t from-background via-background/95 to-transparent">
           <div className="max-w-3xl mx-auto">
             {showContextWarning && contextUsage && (
               <div
@@ -1689,334 +2217,335 @@ export default function ChatPage() {
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 md:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-6">
-              <div>
-                <div className="space-y-4">
-                  {modelsError ? (
-                    <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-2">
-                      <div className="flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <span>{modelsError}</span>
+                <div>
+                  <div className="space-y-4">
+                    {modelsError ? (
+                      <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-2">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>{modelsError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={reloadModels}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-destructive/30 hover:bg-destructive/15 text-[11px] font-medium cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Retry loading models</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={reloadModels}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-destructive/30 hover:bg-destructive/15 text-[11px] font-medium cursor-pointer"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Retry loading models</span>
-                      </button>
-                    </div>
-                  ) : isLoadingModels && providers.length === 0 ? (
-                    <div className="p-3 rounded-lg border border-border/60 bg-muted/30 text-xs text-muted-foreground flex items-center gap-2">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
-                      <span>Loading models from gateway...</span>
-                    </div>
-                  ) : providers.length === 0 ? (
-                    <div className="p-3 rounded-lg border border-warning-border bg-warning-surface text-xs text-warning">
-                      No enabled providers/models returned by the gateway.
-                    </div>
-                  ) : (
-                    <>
-                      <Flex direction="column" gap="1">
-                        <Text as="label" size="2" weight="bold">
-                          Provider
-                        </Text>
-                        <Select.Root
-                          value={activeProvider}
-                          onValueChange={(val) => {
-                            setSelectedProvider(val);
-                            const nextModels = modelsByProvider[val] ?? [];
-                            if (nextModels.length > 0) {
-                              setSelectedModel(nextModels[0]);
-                            }
-                          }}
-                        >
-                          <Select.Trigger className="w-full" />
-                          <Select.Content>
-                            {providers.map((p) => (
-                              <Select.Item key={p} value={p}>
-                                {formatProviderLabel(p)}
-                              </Select.Item>
-                            ))}
-                          </Select.Content>
-                        </Select.Root>
-                      </Flex>
-
-                      <Flex direction="column" gap="1">
-                        <Flex justify="between" align="center">
+                    ) : isLoadingModels && providers.length === 0 ? (
+                      <div className="p-3 rounded-lg border border-border/60 bg-muted/30 text-xs text-muted-foreground flex items-center gap-2">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
+                        <span>Loading models from gateway...</span>
+                      </div>
+                    ) : providers.length === 0 ? (
+                      <div className="p-3 rounded-lg border border-warning-border bg-warning-surface text-xs text-warning">
+                        No enabled providers/models returned by the gateway.
+                      </div>
+                    ) : (
+                      <>
+                        <Flex direction="column" gap="1">
                           <Text as="label" size="2" weight="bold">
-                            Model
+                            Provider
                           </Text>
-                          {activeModel && modelMetadata[activeModel] && (
-                            <Text size="1" color="gray" className="font-mono">
-                              {Math.round(
-                                modelMetadata[activeModel].context_window / 1000
-                              )}
-                              k ctx
-                            </Text>
-                          )}
+                          <Select.Root
+                            value={activeProvider}
+                            onValueChange={(val) => {
+                              setSelectedProvider(val);
+                              const nextModels = modelsByProvider[val] ?? [];
+                              if (nextModels.length > 0) {
+                                setSelectedModel(nextModels[0]);
+                              }
+                            }}
+                          >
+                            <Select.Trigger className="w-full" />
+                            <Select.Content>
+                              {providers.map((p) => (
+                                <Select.Item key={p} value={p}>
+                                  {formatProviderLabel(p)}
+                                </Select.Item>
+                              ))}
+                            </Select.Content>
+                          </Select.Root>
                         </Flex>
-                        <Select.Root
-                          value={activeModel}
-                          onValueChange={setSelectedModel}
+
+                        <Flex direction="column" gap="1">
+                          <Flex justify="between" align="center">
+                            <Text as="label" size="2" weight="bold">
+                              Model
+                            </Text>
+                            {activeModel && modelMetadata[activeModel] && (
+                              <Text size="1" color="gray" className="font-mono">
+                                {Math.round(
+                                  modelMetadata[activeModel].context_window /
+                                    1000
+                                )}
+                                k ctx
+                              </Text>
+                            )}
+                          </Flex>
+                          <Select.Root
+                            value={activeModel}
+                            onValueChange={setSelectedModel}
+                          >
+                            <Select.Trigger className="w-full" />
+                            <Select.Content>
+                              {availableModels.map((m) => (
+                                <Select.Item key={m} value={m}>
+                                  {m}
+                                </Select.Item>
+                              ))}
+                            </Select.Content>
+                          </Select.Root>
+                        </Flex>
+                      </>
+                    )}
+
+                    {!apiKey && !user && (
+                      <div className="p-2.5 rounded-lg border border-border/70 bg-muted/30 text-[11px] text-muted-foreground leading-relaxed">
+                        Anonymous access is limited to free-tier providers
+                        (Groq, OpenRouter).{' '}
+                        <Link
+                          href="/login"
+                          className="text-primary font-medium hover:underline"
                         >
-                          <Select.Trigger className="w-full" />
-                          <Select.Content>
-                            {availableModels.map((m) => (
-                              <Select.Item key={m} value={m}>
-                                {m}
-                              </Select.Item>
-                            ))}
-                          </Select.Content>
-                        </Select.Root>
-                      </Flex>
-                    </>
-                  )}
+                          Sign in
+                        </Link>{' '}
+                        or{' '}
+                        <Link
+                          href="/signup"
+                          className="text-primary font-medium hover:underline"
+                        >
+                          sign up
+                        </Link>{' '}
+                        to unlock OpenAI, Claude, and Gemini.
+                      </div>
+                    )}
 
-                  {!apiKey && !user && (
-                    <div className="p-2.5 rounded-lg border border-border/70 bg-muted/30 text-[11px] text-muted-foreground leading-relaxed">
-                      Anonymous access is limited to free-tier providers (Groq,
-                      OpenRouter).{' '}
-                      <Link
-                        href="/login"
-                        className="text-primary font-medium hover:underline"
-                      >
-                        Sign in
-                      </Link>{' '}
-                      or{' '}
-                      <Link
-                        href="/signup"
-                        className="text-primary font-medium hover:underline"
-                      >
-                        sign up
-                      </Link>{' '}
-                      to unlock OpenAI, Claude, and Gemini.
-                    </div>
-                  )}
-
-                  <Box>
-                    <Flex justify="between" mb="1">
-                      <Text as="label" size="2" weight="bold">
-                        Temperature
-                      </Text>
-                      <Text size="1" color="gray">
-                        {temperature}
-                      </Text>
-                    </Flex>
-                    <Slider
-                      min={0}
-                      max={2}
-                      step={0.1}
-                      value={[temperature]}
-                      onValueChange={(val) => setTemperature(val[0])}
-                    />
-                  </Box>
-
-                  <MaxTokensField
-                    value={maxTokens}
-                    onChange={setMaxTokens}
-                    modelContextWindow={activeModelContextWindow}
-                  />
-
-                  <Flex align="center" gap="2" pt="1">
-                    <Checkbox
-                      checked={stream}
-                      onCheckedChange={(val) => setStream(Boolean(val))}
-                      id="stream-check"
-                    />
-                    <Text
-                      as="label"
-                      size="2"
-                      weight="bold"
-                      htmlFor="stream-check"
-                      className="cursor-pointer select-none"
-                    >
-                      Stream Responses (SSE)
-                    </Text>
-                  </Flex>
-
-                  <Flex align="center" gap="2" pt="1">
-                    <Checkbox
-                      checked={promptOptimization}
-                      onCheckedChange={(val) =>
-                        setPromptOptimization(Boolean(val))
-                      }
-                      id="opt-check"
-                    />
-                    <Text
-                      as="label"
-                      size="2"
-                      weight="bold"
-                      htmlFor="opt-check"
-                      className="cursor-pointer select-none flex items-center gap-1.5"
-                    >
-                      <Sparkles className="w-4 h-4 text-warning" />
-                      Prompt Token Optimization
-                    </Text>
-                  </Flex>
-
-                  <PrivacyDirectivesField
-                    disableLog={disableLog}
-                    onDisableLogChange={setDisableLog}
-                    redactPii={redactPii}
-                    onRedactPiiChange={setRedactPii}
-                    guardrailsMode={guardrailsMode}
-                    onGuardrailsModeChange={setGuardrailsMode}
-                    guardrailsInstruction={guardrailsInstruction}
-                    onGuardrailsInstructionChange={setGuardrailsInstruction}
-                    idPrefix="conv"
-                  />
-
-                  <Flex align="center" gap="2" pt="1">
-                    <Checkbox
-                      checked={thinking}
-                      onCheckedChange={(val) => setThinking(Boolean(val))}
-                      id="thinking-check"
-                    />
-                    <Text
-                      as="label"
-                      size="2"
-                      weight="bold"
-                      htmlFor="thinking-check"
-                      className="cursor-pointer select-none flex items-center gap-1.5"
-                    >
-                      <Brain className="w-4 h-4 text-violet" />
-                      Thinking / Reasoning Mode
-                    </Text>
-                  </Flex>
-
-                  {thinking && (
-                    <div className="pl-6 space-y-2 pt-1 pb-1">
-                      <Flex justify="between">
-                        <Text size="1" color="gray">
-                          Reasoning Budget (Tokens)
+                    <Box>
+                      <Flex justify="between" mb="1">
+                        <Text as="label" size="2" weight="bold">
+                          Temperature
                         </Text>
-                        <Text size="1" weight="bold">
-                          {thinkingBudget}
+                        <Text size="1" color="gray">
+                          {temperature}
                         </Text>
                       </Flex>
                       <Slider
-                        value={[thinkingBudget]}
-                        onValueChange={(val) => setThinkingBudget(val[0])}
-                        min={1024}
-                        max={16384}
-                        step={512}
+                        min={0}
+                        max={2}
+                        step={0.1}
+                        value={[temperature]}
+                        onValueChange={(val) => setTemperature(val[0])}
                       />
-                    </div>
-                  )}
+                    </Box>
 
-                  <Flex direction="column" gap="1" pt="2">
-                    <Text as="label" size="2" weight="bold">
-                      Response Format
-                    </Text>
-                    <Select.Root
-                      value={responseFormatType}
-                      onValueChange={(val) =>
-                        setResponseFormatType(
-                          val as 'text' | 'json_object' | 'json_schema'
-                        )
-                      }
-                    >
-                      <Select.Trigger className="w-full" />
-                      <Select.Content>
-                        <Select.Item value="text">Text (Default)</Select.Item>
-                        <Select.Item value="json_object">
-                          JSON Object
-                        </Select.Item>
-                        <Select.Item value="json_schema">
-                          Strict JSON Schema
-                        </Select.Item>
-                      </Select.Content>
-                    </Select.Root>
-                  </Flex>
+                    <MaxTokensField
+                      value={maxTokens}
+                      onChange={setMaxTokens}
+                      modelContextWindow={activeModelContextWindow}
+                    />
 
-                  {responseFormatType === 'json_schema' && (
-                    <div className="space-y-3 pt-2">
-                      <Flex direction="column" gap="1">
-                        <Text as="label" size="2" weight="bold">
-                          Schema Preset
-                        </Text>
-                        <Select.Root
-                          value={schemaName}
-                          onValueChange={(val) => {
-                            setSchemaName(val);
-                            const preset = SCHEMA_PRESETS.find(
-                              (p) => p.schemaName === val
-                            );
-                            if (preset) {
-                              setSchemaContent(
-                                JSON.stringify(preset.schema, null, 2)
-                              );
-                              setSchemaError(null);
-                            }
-                          }}
-                        >
-                          <Select.Trigger className="w-full" />
-                          <Select.Content>
-                            {SCHEMA_PRESETS.map((preset) => (
-                              <Select.Item
-                                key={preset.schemaName}
-                                value={preset.schemaName}
-                              >
-                                {preset.name}
-                              </Select.Item>
-                            ))}
-                          </Select.Content>
-                        </Select.Root>
-                      </Flex>
+                    <Flex align="center" gap="2" pt="1">
+                      <Checkbox
+                        checked={stream}
+                        onCheckedChange={(val) => setStream(Boolean(val))}
+                        id="stream-check"
+                      />
+                      <Text
+                        as="label"
+                        size="2"
+                        weight="bold"
+                        htmlFor="stream-check"
+                        className="cursor-pointer select-none"
+                      >
+                        Stream Responses (SSE)
+                      </Text>
+                    </Flex>
 
-                      <Flex align="center" gap="2">
-                        <Checkbox
-                          checked={strictSchema}
-                          onCheckedChange={(val) =>
-                            setStrictSchema(Boolean(val))
-                          }
-                          id="strict-schema-check"
-                        />
-                        <Text
-                          as="label"
-                          size="2"
-                          htmlFor="strict-schema-check"
-                          className="cursor-pointer select-none"
-                        >
-                          Strict Schema Enforcement
-                        </Text>
-                      </Flex>
+                    <Flex align="center" gap="2" pt="1">
+                      <Checkbox
+                        checked={promptOptimization}
+                        onCheckedChange={(val) =>
+                          setPromptOptimization(Boolean(val))
+                        }
+                        id="opt-check"
+                      />
+                      <Text
+                        as="label"
+                        size="2"
+                        weight="bold"
+                        htmlFor="opt-check"
+                        className="cursor-pointer select-none flex items-center gap-1.5"
+                      >
+                        <Sparkles className="w-4 h-4 text-warning" />
+                        Prompt Token Optimization
+                      </Text>
+                    </Flex>
 
-                      <Flex direction="column" gap="1">
-                        <Flex justify="between" align="center">
-                          <Text as="label" size="2" weight="bold">
-                            JSON Schema
+                    <PrivacyDirectivesField
+                      disableLog={disableLog}
+                      onDisableLogChange={setDisableLog}
+                      redactPii={redactPii}
+                      onRedactPiiChange={setRedactPii}
+                      guardrailsMode={guardrailsMode}
+                      onGuardrailsModeChange={setGuardrailsMode}
+                      guardrailsInstruction={guardrailsInstruction}
+                      onGuardrailsInstructionChange={setGuardrailsInstruction}
+                      idPrefix="conv"
+                    />
+
+                    <Flex align="center" gap="2" pt="1">
+                      <Checkbox
+                        checked={thinking}
+                        onCheckedChange={(val) => setThinking(Boolean(val))}
+                        id="thinking-check"
+                      />
+                      <Text
+                        as="label"
+                        size="2"
+                        weight="bold"
+                        htmlFor="thinking-check"
+                        className="cursor-pointer select-none flex items-center gap-1.5"
+                      >
+                        <Brain className="w-4 h-4 text-violet" />
+                        Thinking / Reasoning Mode
+                      </Text>
+                    </Flex>
+
+                    {thinking && (
+                      <div className="pl-6 space-y-2 pt-1 pb-1">
+                        <Flex justify="between">
+                          <Text size="1" color="gray">
+                            Reasoning Budget (Tokens)
                           </Text>
-                          <button
-                            type="button"
-                            onClick={formatSchema}
-                            className="text-[11px] text-primary hover:underline cursor-pointer"
-                          >
-                            Prettify
-                          </button>
+                          <Text size="1" weight="bold">
+                            {thinkingBudget}
+                          </Text>
                         </Flex>
-                        <TextArea
-                          value={schemaContent}
-                          onChange={(e) => handleSchemaChange(e.target.value)}
-                          rows={8}
-                          className="font-mono text-xs"
-                          placeholder="Enter valid JSON Schema..."
+                        <Slider
+                          value={[thinkingBudget]}
+                          onValueChange={(val) => setThinkingBudget(val[0])}
+                          min={1024}
+                          max={16384}
+                          step={512}
                         />
-                        {schemaError ? (
-                          <span className="text-[11px] text-danger">
-                            ⚠ {schemaError}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-success flex items-center gap-1">
-                            ✓ Valid JSON Schema
-                          </span>
-                        )}
-                      </Flex>
-                    </div>
-                  )}
+                      </div>
+                    )}
+
+                    <Flex direction="column" gap="1" pt="2">
+                      <Text as="label" size="2" weight="bold">
+                        Response Format
+                      </Text>
+                      <Select.Root
+                        value={responseFormatType}
+                        onValueChange={(val) =>
+                          setResponseFormatType(
+                            val as 'text' | 'json_object' | 'json_schema'
+                          )
+                        }
+                      >
+                        <Select.Trigger className="w-full" />
+                        <Select.Content>
+                          <Select.Item value="text">Text (Default)</Select.Item>
+                          <Select.Item value="json_object">
+                            JSON Object
+                          </Select.Item>
+                          <Select.Item value="json_schema">
+                            Strict JSON Schema
+                          </Select.Item>
+                        </Select.Content>
+                      </Select.Root>
+                    </Flex>
+
+                    {responseFormatType === 'json_schema' && (
+                      <div className="space-y-3 pt-2">
+                        <Flex direction="column" gap="1">
+                          <Text as="label" size="2" weight="bold">
+                            Schema Preset
+                          </Text>
+                          <Select.Root
+                            value={schemaName}
+                            onValueChange={(val) => {
+                              setSchemaName(val);
+                              const preset = SCHEMA_PRESETS.find(
+                                (p) => p.schemaName === val
+                              );
+                              if (preset) {
+                                setSchemaContent(
+                                  JSON.stringify(preset.schema, null, 2)
+                                );
+                                setSchemaError(null);
+                              }
+                            }}
+                          >
+                            <Select.Trigger className="w-full" />
+                            <Select.Content>
+                              {SCHEMA_PRESETS.map((preset) => (
+                                <Select.Item
+                                  key={preset.schemaName}
+                                  value={preset.schemaName}
+                                >
+                                  {preset.name}
+                                </Select.Item>
+                              ))}
+                            </Select.Content>
+                          </Select.Root>
+                        </Flex>
+
+                        <Flex align="center" gap="2">
+                          <Checkbox
+                            checked={strictSchema}
+                            onCheckedChange={(val) =>
+                              setStrictSchema(Boolean(val))
+                            }
+                            id="strict-schema-check"
+                          />
+                          <Text
+                            as="label"
+                            size="2"
+                            htmlFor="strict-schema-check"
+                            className="cursor-pointer select-none"
+                          >
+                            Strict Schema Enforcement
+                          </Text>
+                        </Flex>
+
+                        <Flex direction="column" gap="1">
+                          <Flex justify="between" align="center">
+                            <Text as="label" size="2" weight="bold">
+                              JSON Schema
+                            </Text>
+                            <button
+                              type="button"
+                              onClick={formatSchema}
+                              className="text-[11px] text-primary hover:underline cursor-pointer"
+                            >
+                              Prettify
+                            </button>
+                          </Flex>
+                          <TextArea
+                            value={schemaContent}
+                            onChange={(e) => handleSchemaChange(e.target.value)}
+                            rows={8}
+                            className="font-mono text-xs"
+                            placeholder="Enter valid JSON Schema..."
+                          />
+                          {schemaError ? (
+                            <span className="text-[11px] text-danger">
+                              ⚠ {schemaError}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-success flex items-center gap-1">
+                              ✓ Valid JSON Schema
+                            </span>
+                          )}
+                        </Flex>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
               </div>
             </motion.aside>
           </>

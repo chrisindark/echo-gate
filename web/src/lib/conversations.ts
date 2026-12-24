@@ -113,6 +113,36 @@ export async function updateConversationTitle(
   return json.response ?? json.data;
 }
 
+export async function updateConversationMessage(
+  conversationId: string,
+  messageId: string,
+  content: string,
+  apiKey?: string,
+  accessToken?: string | null
+): Promise<ConversationMessage> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...buildAuthHeaders(apiKey, accessToken),
+  };
+
+  const res = await fetch(
+    `${API_ROOT}/api/v1/conversations/${conversationId}/messages/${messageId}`,
+    {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ content }),
+    }
+  );
+  if (!res.ok) {
+    const errorText = await res.text().catch(() => '');
+    throw new Error(
+      `Failed to update message: ${res.status} ${errorText}`
+    );
+  }
+  const json = await res.json();
+  return json.response ?? json.data;
+}
+
 export async function deleteConversation(
   conversationId: string,
   apiKey?: string,
