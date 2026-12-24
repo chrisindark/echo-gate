@@ -43,7 +43,7 @@ jobs:
           virtualenvs-in-project: true
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: poetry
@@ -55,7 +55,7 @@ jobs:
         run: poetry run python scripts/audit_python.py
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm

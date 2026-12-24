@@ -212,6 +212,25 @@ interface SubmitOverrides {
   rollbackMessages?: ChatTurnMessage[];
 }
 
+interface SubmitOverrides {
+  provider?: string;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  stream?: boolean;
+  thinking?: boolean;
+  thinkingBudget?: number;
+  promptOptimization?: boolean;
+  disableLog?: boolean;
+  redactPii?: boolean;
+  guardrailsMode?: GuardrailUiMode;
+  guardrailsInstruction?: string;
+  responseFormatType?: 'text' | 'json_object' | 'json_schema';
+  schemaName?: string;
+  strictSchema?: boolean;
+  schemaContent?: string;
+}
+
 export default function ChatPage() {
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<ChatTurnMessage[]>([]);
@@ -701,8 +720,7 @@ export default function ChatPage() {
       }
     }
 
-    const userMsgId =
-      replaceFromMessageId ?? 'user-' + Date.now();
+    const userMsgId = replaceFromMessageId ?? 'user-' + Date.now();
     const userMsg: ChatTurnMessage = {
       id: userMsgId,
       role: 'user',
@@ -749,7 +767,9 @@ export default function ChatPage() {
         const dbUser = dbMsgs[dbMsgs.length - 2];
         const dbAssistant = dbMsgs[dbMsgs.length - 1];
         if (dbUser.role !== 'user' || dbAssistant.role !== 'assistant') {
-          throw new Error('Persisted conversation tail is not a user/assistant pair');
+          throw new Error(
+            'Persisted conversation tail is not a user/assistant pair'
+          );
         }
 
         setMessages((prev) =>
@@ -900,7 +920,11 @@ export default function ChatPage() {
         } catch {
           // ignore
         }
-        errorMsg = enrichErrorWithDiagnostics(errorMsg, res.status, res.headers);
+        errorMsg = enrichErrorWithDiagnostics(
+          errorMsg,
+          res.status,
+          res.headers
+        );
         throw new Error(errorMsg);
       }
 
@@ -1516,7 +1540,9 @@ export default function ChatPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleApplyEdit(msg, msgIndex)}
+                              onClick={() =>
+                                void handleApplyEdit(msg, msgIndex)
+                              }
                               disabled={
                                 loading || !activeModel || !editingDraft.trim()
                               }
@@ -1585,10 +1611,10 @@ export default function ChatPage() {
                   Boolean(precedingUser?.persisted));
               const canEditAssistant = Boolean(
                 msg.persisted &&
-                  !msg.isError &&
-                  !msg.isStreaming &&
-                  !disableLog &&
-                  activeConversationId
+                !msg.isError &&
+                !msg.isStreaming &&
+                !disableLog &&
+                activeConversationId
               );
               const isEditingAssistant = editingMessageId === msg.id;
 
@@ -1824,7 +1850,9 @@ export default function ChatPage() {
                           </div>
                         </div>
                         {editError && (
-                          <p className="text-xs text-destructive">{editError}</p>
+                          <p className="text-xs text-destructive">
+                            {editError}
+                          </p>
                         )}
                       </div>
                     ) : msg.isStreaming && !msg.content ? (
@@ -2189,334 +2217,335 @@ export default function ChatPage() {
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 md:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-6">
-              <div>
-                <div className="space-y-4">
-                  {modelsError ? (
-                    <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-2">
-                      <div className="flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <span>{modelsError}</span>
+                <div>
+                  <div className="space-y-4">
+                    {modelsError ? (
+                      <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-2">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>{modelsError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={reloadModels}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-destructive/30 hover:bg-destructive/15 text-[11px] font-medium cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Retry loading models</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={reloadModels}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-destructive/30 hover:bg-destructive/15 text-[11px] font-medium cursor-pointer"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Retry loading models</span>
-                      </button>
-                    </div>
-                  ) : isLoadingModels && providers.length === 0 ? (
-                    <div className="p-3 rounded-lg border border-border/60 bg-muted/30 text-xs text-muted-foreground flex items-center gap-2">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
-                      <span>Loading models from gateway...</span>
-                    </div>
-                  ) : providers.length === 0 ? (
-                    <div className="p-3 rounded-lg border border-warning-border bg-warning-surface text-xs text-warning">
-                      No enabled providers/models returned by the gateway.
-                    </div>
-                  ) : (
-                    <>
-                      <Flex direction="column" gap="1">
-                        <Text as="label" size="2" weight="bold">
-                          Provider
-                        </Text>
-                        <Select.Root
-                          value={activeProvider}
-                          onValueChange={(val) => {
-                            setSelectedProvider(val);
-                            const nextModels = modelsByProvider[val] ?? [];
-                            if (nextModels.length > 0) {
-                              setSelectedModel(nextModels[0]);
-                            }
-                          }}
-                        >
-                          <Select.Trigger className="w-full" />
-                          <Select.Content>
-                            {providers.map((p) => (
-                              <Select.Item key={p} value={p}>
-                                {formatProviderLabel(p)}
-                              </Select.Item>
-                            ))}
-                          </Select.Content>
-                        </Select.Root>
-                      </Flex>
-
-                      <Flex direction="column" gap="1">
-                        <Flex justify="between" align="center">
+                    ) : isLoadingModels && providers.length === 0 ? (
+                      <div className="p-3 rounded-lg border border-border/60 bg-muted/30 text-xs text-muted-foreground flex items-center gap-2">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
+                        <span>Loading models from gateway...</span>
+                      </div>
+                    ) : providers.length === 0 ? (
+                      <div className="p-3 rounded-lg border border-warning-border bg-warning-surface text-xs text-warning">
+                        No enabled providers/models returned by the gateway.
+                      </div>
+                    ) : (
+                      <>
+                        <Flex direction="column" gap="1">
                           <Text as="label" size="2" weight="bold">
-                            Model
+                            Provider
                           </Text>
-                          {activeModel && modelMetadata[activeModel] && (
-                            <Text size="1" color="gray" className="font-mono">
-                              {Math.round(
-                                modelMetadata[activeModel].context_window / 1000
-                              )}
-                              k ctx
-                            </Text>
-                          )}
+                          <Select.Root
+                            value={activeProvider}
+                            onValueChange={(val) => {
+                              setSelectedProvider(val);
+                              const nextModels = modelsByProvider[val] ?? [];
+                              if (nextModels.length > 0) {
+                                setSelectedModel(nextModels[0]);
+                              }
+                            }}
+                          >
+                            <Select.Trigger className="w-full" />
+                            <Select.Content>
+                              {providers.map((p) => (
+                                <Select.Item key={p} value={p}>
+                                  {formatProviderLabel(p)}
+                                </Select.Item>
+                              ))}
+                            </Select.Content>
+                          </Select.Root>
                         </Flex>
-                        <Select.Root
-                          value={activeModel}
-                          onValueChange={setSelectedModel}
+
+                        <Flex direction="column" gap="1">
+                          <Flex justify="between" align="center">
+                            <Text as="label" size="2" weight="bold">
+                              Model
+                            </Text>
+                            {activeModel && modelMetadata[activeModel] && (
+                              <Text size="1" color="gray" className="font-mono">
+                                {Math.round(
+                                  modelMetadata[activeModel].context_window /
+                                    1000
+                                )}
+                                k ctx
+                              </Text>
+                            )}
+                          </Flex>
+                          <Select.Root
+                            value={activeModel}
+                            onValueChange={setSelectedModel}
+                          >
+                            <Select.Trigger className="w-full" />
+                            <Select.Content>
+                              {availableModels.map((m) => (
+                                <Select.Item key={m} value={m}>
+                                  {m}
+                                </Select.Item>
+                              ))}
+                            </Select.Content>
+                          </Select.Root>
+                        </Flex>
+                      </>
+                    )}
+
+                    {!apiKey && !user && (
+                      <div className="p-2.5 rounded-lg border border-border/70 bg-muted/30 text-[11px] text-muted-foreground leading-relaxed">
+                        Anonymous access is limited to free-tier providers
+                        (Groq, OpenRouter).{' '}
+                        <Link
+                          href="/login"
+                          className="text-primary font-medium hover:underline"
                         >
-                          <Select.Trigger className="w-full" />
-                          <Select.Content>
-                            {availableModels.map((m) => (
-                              <Select.Item key={m} value={m}>
-                                {m}
-                              </Select.Item>
-                            ))}
-                          </Select.Content>
-                        </Select.Root>
-                      </Flex>
-                    </>
-                  )}
+                          Sign in
+                        </Link>{' '}
+                        or{' '}
+                        <Link
+                          href="/signup"
+                          className="text-primary font-medium hover:underline"
+                        >
+                          sign up
+                        </Link>{' '}
+                        to unlock OpenAI, Claude, and Gemini.
+                      </div>
+                    )}
 
-                  {!apiKey && !user && (
-                    <div className="p-2.5 rounded-lg border border-border/70 bg-muted/30 text-[11px] text-muted-foreground leading-relaxed">
-                      Anonymous access is limited to free-tier providers (Groq,
-                      OpenRouter).{' '}
-                      <Link
-                        href="/login"
-                        className="text-primary font-medium hover:underline"
-                      >
-                        Sign in
-                      </Link>{' '}
-                      or{' '}
-                      <Link
-                        href="/signup"
-                        className="text-primary font-medium hover:underline"
-                      >
-                        sign up
-                      </Link>{' '}
-                      to unlock OpenAI, Claude, and Gemini.
-                    </div>
-                  )}
-
-                  <Box>
-                    <Flex justify="between" mb="1">
-                      <Text as="label" size="2" weight="bold">
-                        Temperature
-                      </Text>
-                      <Text size="1" color="gray">
-                        {temperature}
-                      </Text>
-                    </Flex>
-                    <Slider
-                      min={0}
-                      max={2}
-                      step={0.1}
-                      value={[temperature]}
-                      onValueChange={(val) => setTemperature(val[0])}
-                    />
-                  </Box>
-
-                  <MaxTokensField
-                    value={maxTokens}
-                    onChange={setMaxTokens}
-                    modelContextWindow={activeModelContextWindow}
-                  />
-
-                  <Flex align="center" gap="2" pt="1">
-                    <Checkbox
-                      checked={stream}
-                      onCheckedChange={(val) => setStream(Boolean(val))}
-                      id="stream-check"
-                    />
-                    <Text
-                      as="label"
-                      size="2"
-                      weight="bold"
-                      htmlFor="stream-check"
-                      className="cursor-pointer select-none"
-                    >
-                      Stream Responses (SSE)
-                    </Text>
-                  </Flex>
-
-                  <Flex align="center" gap="2" pt="1">
-                    <Checkbox
-                      checked={promptOptimization}
-                      onCheckedChange={(val) =>
-                        setPromptOptimization(Boolean(val))
-                      }
-                      id="opt-check"
-                    />
-                    <Text
-                      as="label"
-                      size="2"
-                      weight="bold"
-                      htmlFor="opt-check"
-                      className="cursor-pointer select-none flex items-center gap-1.5"
-                    >
-                      <Sparkles className="w-4 h-4 text-warning" />
-                      Prompt Token Optimization
-                    </Text>
-                  </Flex>
-
-                  <PrivacyDirectivesField
-                    disableLog={disableLog}
-                    onDisableLogChange={setDisableLog}
-                    redactPii={redactPii}
-                    onRedactPiiChange={setRedactPii}
-                    guardrailsMode={guardrailsMode}
-                    onGuardrailsModeChange={setGuardrailsMode}
-                    guardrailsInstruction={guardrailsInstruction}
-                    onGuardrailsInstructionChange={setGuardrailsInstruction}
-                    idPrefix="conv"
-                  />
-
-                  <Flex align="center" gap="2" pt="1">
-                    <Checkbox
-                      checked={thinking}
-                      onCheckedChange={(val) => setThinking(Boolean(val))}
-                      id="thinking-check"
-                    />
-                    <Text
-                      as="label"
-                      size="2"
-                      weight="bold"
-                      htmlFor="thinking-check"
-                      className="cursor-pointer select-none flex items-center gap-1.5"
-                    >
-                      <Brain className="w-4 h-4 text-violet" />
-                      Thinking / Reasoning Mode
-                    </Text>
-                  </Flex>
-
-                  {thinking && (
-                    <div className="pl-6 space-y-2 pt-1 pb-1">
-                      <Flex justify="between">
-                        <Text size="1" color="gray">
-                          Reasoning Budget (Tokens)
+                    <Box>
+                      <Flex justify="between" mb="1">
+                        <Text as="label" size="2" weight="bold">
+                          Temperature
                         </Text>
-                        <Text size="1" weight="bold">
-                          {thinkingBudget}
+                        <Text size="1" color="gray">
+                          {temperature}
                         </Text>
                       </Flex>
                       <Slider
-                        value={[thinkingBudget]}
-                        onValueChange={(val) => setThinkingBudget(val[0])}
-                        min={1024}
-                        max={16384}
-                        step={512}
+                        min={0}
+                        max={2}
+                        step={0.1}
+                        value={[temperature]}
+                        onValueChange={(val) => setTemperature(val[0])}
                       />
-                    </div>
-                  )}
+                    </Box>
 
-                  <Flex direction="column" gap="1" pt="2">
-                    <Text as="label" size="2" weight="bold">
-                      Response Format
-                    </Text>
-                    <Select.Root
-                      value={responseFormatType}
-                      onValueChange={(val) =>
-                        setResponseFormatType(
-                          val as 'text' | 'json_object' | 'json_schema'
-                        )
-                      }
-                    >
-                      <Select.Trigger className="w-full" />
-                      <Select.Content>
-                        <Select.Item value="text">Text (Default)</Select.Item>
-                        <Select.Item value="json_object">
-                          JSON Object
-                        </Select.Item>
-                        <Select.Item value="json_schema">
-                          Strict JSON Schema
-                        </Select.Item>
-                      </Select.Content>
-                    </Select.Root>
-                  </Flex>
+                    <MaxTokensField
+                      value={maxTokens}
+                      onChange={setMaxTokens}
+                      modelContextWindow={activeModelContextWindow}
+                    />
 
-                  {responseFormatType === 'json_schema' && (
-                    <div className="space-y-3 pt-2">
-                      <Flex direction="column" gap="1">
-                        <Text as="label" size="2" weight="bold">
-                          Schema Preset
-                        </Text>
-                        <Select.Root
-                          value={schemaName}
-                          onValueChange={(val) => {
-                            setSchemaName(val);
-                            const preset = SCHEMA_PRESETS.find(
-                              (p) => p.schemaName === val
-                            );
-                            if (preset) {
-                              setSchemaContent(
-                                JSON.stringify(preset.schema, null, 2)
-                              );
-                              setSchemaError(null);
-                            }
-                          }}
-                        >
-                          <Select.Trigger className="w-full" />
-                          <Select.Content>
-                            {SCHEMA_PRESETS.map((preset) => (
-                              <Select.Item
-                                key={preset.schemaName}
-                                value={preset.schemaName}
-                              >
-                                {preset.name}
-                              </Select.Item>
-                            ))}
-                          </Select.Content>
-                        </Select.Root>
-                      </Flex>
+                    <Flex align="center" gap="2" pt="1">
+                      <Checkbox
+                        checked={stream}
+                        onCheckedChange={(val) => setStream(Boolean(val))}
+                        id="stream-check"
+                      />
+                      <Text
+                        as="label"
+                        size="2"
+                        weight="bold"
+                        htmlFor="stream-check"
+                        className="cursor-pointer select-none"
+                      >
+                        Stream Responses (SSE)
+                      </Text>
+                    </Flex>
 
-                      <Flex align="center" gap="2">
-                        <Checkbox
-                          checked={strictSchema}
-                          onCheckedChange={(val) =>
-                            setStrictSchema(Boolean(val))
-                          }
-                          id="strict-schema-check"
-                        />
-                        <Text
-                          as="label"
-                          size="2"
-                          htmlFor="strict-schema-check"
-                          className="cursor-pointer select-none"
-                        >
-                          Strict Schema Enforcement
-                        </Text>
-                      </Flex>
+                    <Flex align="center" gap="2" pt="1">
+                      <Checkbox
+                        checked={promptOptimization}
+                        onCheckedChange={(val) =>
+                          setPromptOptimization(Boolean(val))
+                        }
+                        id="opt-check"
+                      />
+                      <Text
+                        as="label"
+                        size="2"
+                        weight="bold"
+                        htmlFor="opt-check"
+                        className="cursor-pointer select-none flex items-center gap-1.5"
+                      >
+                        <Sparkles className="w-4 h-4 text-warning" />
+                        Prompt Token Optimization
+                      </Text>
+                    </Flex>
 
-                      <Flex direction="column" gap="1">
-                        <Flex justify="between" align="center">
-                          <Text as="label" size="2" weight="bold">
-                            JSON Schema
+                    <PrivacyDirectivesField
+                      disableLog={disableLog}
+                      onDisableLogChange={setDisableLog}
+                      redactPii={redactPii}
+                      onRedactPiiChange={setRedactPii}
+                      guardrailsMode={guardrailsMode}
+                      onGuardrailsModeChange={setGuardrailsMode}
+                      guardrailsInstruction={guardrailsInstruction}
+                      onGuardrailsInstructionChange={setGuardrailsInstruction}
+                      idPrefix="conv"
+                    />
+
+                    <Flex align="center" gap="2" pt="1">
+                      <Checkbox
+                        checked={thinking}
+                        onCheckedChange={(val) => setThinking(Boolean(val))}
+                        id="thinking-check"
+                      />
+                      <Text
+                        as="label"
+                        size="2"
+                        weight="bold"
+                        htmlFor="thinking-check"
+                        className="cursor-pointer select-none flex items-center gap-1.5"
+                      >
+                        <Brain className="w-4 h-4 text-violet" />
+                        Thinking / Reasoning Mode
+                      </Text>
+                    </Flex>
+
+                    {thinking && (
+                      <div className="pl-6 space-y-2 pt-1 pb-1">
+                        <Flex justify="between">
+                          <Text size="1" color="gray">
+                            Reasoning Budget (Tokens)
                           </Text>
-                          <button
-                            type="button"
-                            onClick={formatSchema}
-                            className="text-[11px] text-primary hover:underline cursor-pointer"
-                          >
-                            Prettify
-                          </button>
+                          <Text size="1" weight="bold">
+                            {thinkingBudget}
+                          </Text>
                         </Flex>
-                        <TextArea
-                          value={schemaContent}
-                          onChange={(e) => handleSchemaChange(e.target.value)}
-                          rows={8}
-                          className="font-mono text-xs"
-                          placeholder="Enter valid JSON Schema..."
+                        <Slider
+                          value={[thinkingBudget]}
+                          onValueChange={(val) => setThinkingBudget(val[0])}
+                          min={1024}
+                          max={16384}
+                          step={512}
                         />
-                        {schemaError ? (
-                          <span className="text-[11px] text-danger">
-                            ⚠ {schemaError}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-success flex items-center gap-1">
-                            ✓ Valid JSON Schema
-                          </span>
-                        )}
-                      </Flex>
-                    </div>
-                  )}
+                      </div>
+                    )}
+
+                    <Flex direction="column" gap="1" pt="2">
+                      <Text as="label" size="2" weight="bold">
+                        Response Format
+                      </Text>
+                      <Select.Root
+                        value={responseFormatType}
+                        onValueChange={(val) =>
+                          setResponseFormatType(
+                            val as 'text' | 'json_object' | 'json_schema'
+                          )
+                        }
+                      >
+                        <Select.Trigger className="w-full" />
+                        <Select.Content>
+                          <Select.Item value="text">Text (Default)</Select.Item>
+                          <Select.Item value="json_object">
+                            JSON Object
+                          </Select.Item>
+                          <Select.Item value="json_schema">
+                            Strict JSON Schema
+                          </Select.Item>
+                        </Select.Content>
+                      </Select.Root>
+                    </Flex>
+
+                    {responseFormatType === 'json_schema' && (
+                      <div className="space-y-3 pt-2">
+                        <Flex direction="column" gap="1">
+                          <Text as="label" size="2" weight="bold">
+                            Schema Preset
+                          </Text>
+                          <Select.Root
+                            value={schemaName}
+                            onValueChange={(val) => {
+                              setSchemaName(val);
+                              const preset = SCHEMA_PRESETS.find(
+                                (p) => p.schemaName === val
+                              );
+                              if (preset) {
+                                setSchemaContent(
+                                  JSON.stringify(preset.schema, null, 2)
+                                );
+                                setSchemaError(null);
+                              }
+                            }}
+                          >
+                            <Select.Trigger className="w-full" />
+                            <Select.Content>
+                              {SCHEMA_PRESETS.map((preset) => (
+                                <Select.Item
+                                  key={preset.schemaName}
+                                  value={preset.schemaName}
+                                >
+                                  {preset.name}
+                                </Select.Item>
+                              ))}
+                            </Select.Content>
+                          </Select.Root>
+                        </Flex>
+
+                        <Flex align="center" gap="2">
+                          <Checkbox
+                            checked={strictSchema}
+                            onCheckedChange={(val) =>
+                              setStrictSchema(Boolean(val))
+                            }
+                            id="strict-schema-check"
+                          />
+                          <Text
+                            as="label"
+                            size="2"
+                            htmlFor="strict-schema-check"
+                            className="cursor-pointer select-none"
+                          >
+                            Strict Schema Enforcement
+                          </Text>
+                        </Flex>
+
+                        <Flex direction="column" gap="1">
+                          <Flex justify="between" align="center">
+                            <Text as="label" size="2" weight="bold">
+                              JSON Schema
+                            </Text>
+                            <button
+                              type="button"
+                              onClick={formatSchema}
+                              className="text-[11px] text-primary hover:underline cursor-pointer"
+                            >
+                              Prettify
+                            </button>
+                          </Flex>
+                          <TextArea
+                            value={schemaContent}
+                            onChange={(e) => handleSchemaChange(e.target.value)}
+                            rows={8}
+                            className="font-mono text-xs"
+                            placeholder="Enter valid JSON Schema..."
+                          />
+                          {schemaError ? (
+                            <span className="text-[11px] text-danger">
+                              ⚠ {schemaError}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-success flex items-center gap-1">
+                              ✓ Valid JSON Schema
+                            </span>
+                          )}
+                        </Flex>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
               </div>
             </motion.aside>
           </>
