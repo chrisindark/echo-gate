@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class KpiSummaryResponse(BaseModel):
@@ -9,6 +9,10 @@ class KpiSummaryResponse(BaseModel):
     total_tokens: int
     avg_latency_ms: float
     cache_hit_rate: float
+    # Requests whose model/provider has no catalog price are excluded from
+    # known spend and surfaced explicitly in the ``unpriced`` bucket.
+    unpriced_requests: int = 0
+    unpriced_tokens: int = 0
 
 
 class TimeSeriesDataPoint(BaseModel):
@@ -38,6 +42,28 @@ class ModelBreakdownItem(BaseModel):
     requests: int
     total_cost: float
     total_tokens: int
+    cost_known: bool = True
+
+
+class UnpricedModelItem(BaseModel):
+    provider: str
+    model: str
+    requests: int = 0
+    total_tokens: int = 0
+    total_cost: float = 0.0
+
+
+class UnpricedBucketResponse(BaseModel):
+    """Explicit bucket for ``cost_known=false`` usage.
+
+    These rows have no catalog price, so their recorded cost is not a real $0;
+    surfacing them separately keeps them from silently disappearing into the
+    known-spend totals.
+    """
+
+    requests: int = 0
+    total_tokens: int = 0
+    models: list[UnpricedModelItem] = Field(default_factory=list)
 
 
 class EvaluationSummaryResponse(BaseModel):
@@ -61,6 +87,29 @@ class PromptBreakdownItem(BaseModel):
     requests: int
     total_cost: float
     total_tokens: int
+
+
+class MetadataBreakdownItem(BaseModel):
+    """Spend and latency for one value of a bounded metadata tag.
+
+    ``value`` is ``None`` for requests whose metadata omitted the tag (or was
+    absent); it is included so the buckets account for the whole window.
+    """
+
+    value: str | None = None
+    group_by: str
+    requests: int = 0
+    total_cost: float = 0.0
+    total_tokens: int = 0
+    avg_latency_ms: float = 0.0
+    cache_hits: int = 0
+    cache_hit_rate: float = 0.0
+
+
+class MetadataBreakdownResponse(BaseModel):
+    group_by: str
+    time_range: str | None = None
+    items: list[MetadataBreakdownItem]
 
 
 class TopIntentItem(BaseModel):
@@ -124,6 +173,9 @@ class AnalyticsDashboardResponse(BaseModel):
     cache_performance: CachePerformanceResponse
     model_breakdown: list[ModelBreakdownItem]
     prompt_breakdown: list[PromptBreakdownItem] = []
+    metadata_group_by: str | None = None
+    metadata_breakdown: list[MetadataBreakdownItem] = []
+    unpriced: UnpricedBucketResponse = Field(default_factory=UnpricedBucketResponse)
     evaluations: EvaluationSummaryResponse
     top_intents: list[TopIntentItem]
     latency_metrics: LatencyMetricsResponse | None = None

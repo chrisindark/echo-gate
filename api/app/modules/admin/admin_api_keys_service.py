@@ -71,6 +71,9 @@ KNOWN_SCOPES: frozenset[str] = frozenset(
         "retention:write",
         # BYOK KEK rotation/rewrap operator endpoint.
         "byok:admin",
+        # Webhook dead-letter inspection (Phase 7.5).
+        "webhooks:read",
+        "webhooks:write",
     }
 )
 

@@ -283,7 +283,7 @@ tenant/user when left unset.
 ## Vector cache collections
 
 `CACHE_BACKEND` selects the vector cache backend: `qdrant` (default, reference)
-or `pgvector` (opt-in, dense-first; ADR 0004). Both implement the
+or `pgvector` (opt-in, dense + FTS hybrid RRF; ADR 0004). Both implement the
 `app/core/cache_backend.py` port and share the same payload/scope/retention
 semantics.
 
@@ -359,12 +359,14 @@ Migration `f3b4c5d6e7f8` creates the `vector` extension and
 `llm_cache_vectors`. It mirrors the Qdrant payload as typed columns plus three
 `vector(INFERENCE_EMBEDDING_DIM)` columns (`prompt_embedding`,
 `system_prompt_embedding`, `user_prompt_embedding`) with HNSW cosine indexes and
-a unique `exact_hash` index. `upsert` is `INSERT ... ON CONFLICT (exact_hash) DO
-UPDATE`; exact hit, dense fast path, dense-only candidate search, record-hit,
-tenant purge, and value-aware eviction are implemented in
-`app/modules/pgvector/llm_cache_pgvector_service.py`. Sparse BM25/RRF is not
-stored (dense-first Phase 1). The table is tenant-RLS protected with shared
-`tenant_id IS NULL` rows representing `GLOBAL` scope.
+a unique `exact_hash` index. Migration `b1c2d3e4f5a6` (Phase 9.3) adds
+`sparse_document tsvector` with a GIN index and stamps the versioned
+`pg-fts-simple-v1` tokenizer contract (`sparse_embedding_version`).
+`upsert` is `INSERT ... ON CONFLICT (exact_hash) DO UPDATE`; exact hit, dense
+fast path, hybrid dense+Postgres-FTS RRF candidate search, record-hit, tenant
+purge, and value-aware eviction are implemented in
+`app/modules/pgvector/llm_cache_pgvector_service.py`. The table is tenant-RLS
+protected with shared `tenant_id IS NULL` rows representing `GLOBAL` scope.
 
 ### Constants (`app/core/constants.py`)
 

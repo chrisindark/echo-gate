@@ -6,12 +6,14 @@ from contextlib import asynccontextmanager
 from fastapi import HTTPException
 
 from app.core.config import config
+from app.core.metrics import record_quota_rejection
 
 logger = logging.getLogger(__name__)
 
 
 class BulkheadLimitExceededException(HTTPException):
     def __init__(self, message: str, retry_after: int = 1):
+        record_quota_rejection("concurrency")
         super().__init__(
             status_code=429,
             detail=message,

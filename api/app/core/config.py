@@ -195,6 +195,12 @@ class Config:
 
         # Telemetry & Observability
         self.OTEL_ENABLED = os.getenv("OTEL_ENABLED", "true").lower() == "true"
+        # Prometheus /metrics surface. Initialization is fail-open: a metrics
+        # problem is logged and never blocks startup or serving.
+        self.METRICS_ENABLED = _bool_env("METRICS_ENABLED", True)
+        self.METRICS_QUEUE_DEPTH_ENABLED = _bool_env(
+            "METRICS_QUEUE_DEPTH_ENABLED", True
+        )
         self.OTEL_SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "echo-gate")
         self.OTEL_EXPORTER_OTLP_ENDPOINT = os.getenv(
             "OTEL_EXPORTER_OTLP_ENDPOINT", ""
@@ -451,6 +457,15 @@ class Config:
             "PGVECTOR_SEMANTIC_MIN_SCORE", 0.33, 0.0, 1.0
         )
         self.PGVECTOR_SEARCH_LIMIT = _int_env("PGVECTOR_SEARCH_LIMIT", 10)
+        # Phase 9.3 hybrid parity: Postgres FTS lexical branch fused with dense
+        # cosine branches via reciprocal-rank fusion. RRF scores live on a
+        # different scale than cosine similarity, so the semantic candidate
+        # floor is calibrated separately from PGVECTOR_SEMANTIC_MIN_SCORE.
+        self.PGVECTOR_HYBRID_ENABLED = _bool_env("PGVECTOR_HYBRID_ENABLED", True)
+        self.PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE = _bounded_float_env(
+            "PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE", 0.016, 0.0, 1.0
+        )
+        self.PGVECTOR_RRF_K = max(1, min(1000, _int_env("PGVECTOR_RRF_K", 60)))
         self.PGVECTOR_HNSW_M = _int_env("PGVECTOR_HNSW_M", 16)
         self.PGVECTOR_HNSW_EF_CONSTRUCTION = _int_env(
             "PGVECTOR_HNSW_EF_CONSTRUCTION", 64
@@ -914,6 +929,25 @@ class Config:
         self.EVENTS_WEBHOOK_BYOK_CREDENTIAL_USED = os.getenv(
             "EVENTS_WEBHOOK_BYOK_CREDENTIAL_USED", ""
         ).strip()
+        # Delivery hardening (Phase 7.5). A secret enables HMAC-SHA256
+        # signatures; unsigned deliveries remain the backward-compatible
+        # behavior when no secret is configured.
+        self.EVENTS_WEBHOOK_SECRET = os.getenv("EVENTS_WEBHOOK_SECRET", "").strip()
+        self.EVENTS_WEBHOOK_MAX_ATTEMPTS = max(
+            1, min(20, _int_env("EVENTS_WEBHOOK_MAX_ATTEMPTS", 4))
+        )
+        self.EVENTS_WEBHOOK_BACKOFF_BASE_SECONDS = _bounded_float_env(
+            "EVENTS_WEBHOOK_BACKOFF_BASE_SECONDS", 1.0, 0.01, 300.0
+        )
+        self.EVENTS_WEBHOOK_BACKOFF_MAX_SECONDS = _bounded_float_env(
+            "EVENTS_WEBHOOK_BACKOFF_MAX_SECONDS", 60.0, 0.0, 3600.0
+        )
+        self.EVENTS_WEBHOOK_JITTER_RATIO = _bounded_float_env(
+            "EVENTS_WEBHOOK_JITTER_RATIO", 0.5, 0.0, 1.0
+        )
+        self.EVENTS_WEBHOOK_TIMEOUT_SECONDS = _bounded_float_env(
+            "EVENTS_WEBHOOK_TIMEOUT_SECONDS", 5.0, 0.1, 120.0
+        )
 
         # Evaluation & LLM Judge
         self.EVALUATION_BATCH_SIZE = int(os.getenv("EVALUATION_BATCH_SIZE", "50"))

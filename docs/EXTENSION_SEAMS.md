@@ -58,6 +58,16 @@ switch, and a type with no configured URL is dropped **before** any event is
 built or dispatched. An injected sink bypasses the URL check, since a cloud
 overlay may fan out to destinations that are not in config.
 
+Webhook deliveries are hardened (Phase 7.5): when `EVENTS_WEBHOOK_SECRET` is set
+the sink signs the exact body with HMAC-SHA256 in `X-EchoGate-Signature`
+(`sha256=<hex>`), sends a stable `X-EchoGate-Delivery-Id` and
+`X-EchoGate-Timestamp` (Unix seconds), retries transient failures
+(408/425/429/5xx/transport) with bounded exponential backoff + jitter, and
+persists exhausted or permanently rejected deliveries to the
+`webhook_dead_letters` table. Operators inspect them via
+`GET /api/v1/admin/webhook-dead-letters/` (`webhooks:read`). Delivery failures
+remain fail-open and off-path.
+
 Payloads are operational metadata only: no prompt or response text, and
 credential-shaped keys (`api_key`, `authorization`, `cookie`, `secret`, …) are
 removed recursively before any sink sees the event. `cache.miss` is deliberately

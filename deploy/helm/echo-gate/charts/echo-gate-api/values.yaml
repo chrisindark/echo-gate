@@ -59,6 +59,8 @@ config:
   useQdrantSemanticMatching: "true"
   telemetryEnabled: "false"
   telemetryEndpoint: ""
+  metricsEnabled: "true"
+  metricsQueueDepthEnabled: "true"
 
 # Secrets mounting (cert-manager / External Secrets pattern).
 # Set `existingSecret` to a pre-created Secret and the chart will mount it
@@ -122,3 +124,27 @@ tolerations: []
 affinity: {}
 
 terminationGracePeriodSeconds: 30
+
+# Prometheus integration. The API always exposes GET /metrics when
+# METRICS_ENABLED=true (default); these toggles create the Prometheus Operator
+# CRDs so a cluster Prometheus can scrape it and alert on it.
+monitoring:
+  serviceMonitor:
+    enabled: false
+    labels: {}
+    port: http
+    path: /metrics
+    scheme: http
+    interval: 30s
+    scrapeTimeout: 10s
+    honorLabels: false
+  prometheusRule:
+    enabled: false
+    labels: {}
+    errorRateThreshold: 0.05
+    errorRateFor: 5m
+    breakerOpenFor: 2m
+    queueDepthThreshold: 100
+    queueBacklogFor: 10m
+    budgetExhaustionWindow: 10m
+    budgetExhaustionFor: 1m

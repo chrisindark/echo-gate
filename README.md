@@ -37,7 +37,14 @@ Dual-protocol endpoints (`POST /api/v1/chat/completions`, `POST /api/v1/messages
 and `/v1/messages`) with retries on `408/429/5xx`, per-provider circuit breakers,
 global and per-provider bulkheads, alias routing (`fast`, `cheap`, `quality`),
 timeout-budget propagation (`X-Timeout-Budget-Ms`), and a typed degradation
-contract exposed in `X-Gateway-Degradation`.
+contract exposed in `X-Gateway-Degradation`. The data plane also exposes
+OpenAI-compatible `POST /v1/embeddings` and Cohere/Jina-compatible
+`POST /v1/rerank` (plus `/api/v1` aliases), served over HTTP by
+`inference-platform/` with the same auth, quota, usage, and trace recording.
+Prometheus `GET /metrics` exposes request/error/latency, cache-by-layer hit rate
+and estimated time/cost saved, quota rejections, provider errors, breaker state,
+and queue depth; dashboards and Helm `ServiceMonitor`/`PrometheusRule` ship in
+`deploy/observability/` and the Helm sub-chart.
 
 ### Multi-Level Caching Pipeline
 

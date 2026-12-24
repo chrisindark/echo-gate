@@ -470,6 +470,118 @@ class PgVectorServiceTests(unittest.TestCase):
         service.ensure_indexes()  # logs warning, does not raise
         self.assertFalse(service.ping())
 
+    # ------------------------------------------------------- hybrid sparse
+    def test_query_points_rrf_hybrid_fuses_dense_and_fts_with_rrf(self):
+        service = self._service(
+            [
+                FakeResult(
+                    rows=[
+                        {**_row(id="p1"), "score": 0.90},
+                        {**_row(id="p2"), "score": 0.80},
+                    ]
+                ),
+                FakeResult(rows=[{**_row(id="p2"), "score": 0.95}]),
+                FakeResult(
+                    rows=[
+                        {**_row(id="p3"), "score": 5.0},
+                        {**_row(id="p2"), "score": 1.0},
+                    ]
+                ),
+                FakeResult(rows=[{**_row(id="p2"), "score": 3.0}]),
+            ]
+        )
+        with patch.object(config, "PGVECTOR_RRF_K", 60):
+            matches = service.query_points_rrf(
+                system_prompt_vector=[0.1, 0.2, 0.3],
+                user_prompt_vector=[0.4, 0.5, 0.6],
+                system_prompt_text="refund policy",
+                user_prompt_text="refund status",
+                filter_payload={"model": "gpt-4o-mini"},
+                limit=3,
+            )
+
+        self.assertEqual(matches[0]["id"], "p2")
+        # RRF score: sys-dense rank2 + user-dense rank1 + sys-sparse rank2 + user-sparse rank1
+        expected_p2 = 1 / 62 + 1 / 61 + 1 / 62 + 1 / 61
+        self.assertAlmostEqual(matches[0]["score"], expected_p2, places=6)
+        self.assertEqual([m["id"] for m in matches].count("p1"), 1)
+        self.assertEqual([m["id"] for m in matches].count("p3"), 1)
+        self.assertEqual(len(self.session.calls), 4)
+
+        dense_sys_sql, dense_params = self.session.calls[0]
+        self.assertIn("system_prompt_embedding", dense_sys_sql)
+        self.assertIn("model = :p", dense_sys_sql)
+        self.assertIn("gpt-4o-mini", dense_params.values())
+
+        sparse_sys_sql, sparse_params = self.session.calls[2]
+        self.assertIn("sparse_document @@", sparse_sys_sql)
+        self.assertIn("ts_rank_cd(sparse_document", sparse_sys_sql)
+        self.assertIn("plainto_tsquery('simple'", sparse_sys_sql)
+        self.assertIn("sparse_embedding_version = :sparse_version", sparse_sys_sql)
+        self.assertEqual(sparse_params["sparse_q"], "refund policy")
+        self.assertEqual(sparse_params["sparse_version"], "pg-fts-simple-v1")
+        self.assertIn("model = :p", sparse_sys_sql)
+        self.assertEqual(self.session.calls[3][1]["sparse_q"], "refund status")
+
+    def test_hybrid_disabled_falls_back_to_dense_cosine_merge(self):
+        service = self._service(
+            [
+                FakeResult(rows=[{**_row(id="p1"), "score": 0.70}]),
+                FakeResult(rows=[{**_row(id="p1"), "score": 0.95}]),
+            ]
+        )
+        with patch.object(config, "PGVECTOR_HYBRID_ENABLED", False):
+            matches = service.query_points_rrf(
+                system_prompt_vector=[0.1, 0.2, 0.3],
+                user_prompt_vector=[0.4, 0.5, 0.6],
+                system_prompt_text="refund policy",
+                user_prompt_text="refund status",
+                limit=2,
+            )
+
+        self.assertEqual(matches[0]["id"], "p1")
+        self.assertAlmostEqual(matches[0]["score"], 0.95)
+        self.assertEqual(len(self.session.calls), 2)
+        self.assertNotIn("sparse_document", self.session.calls[0][0])
+
+    def test_upsert_populates_versioned_sparse_document(self):
+        service = self._service([FakeResult(rows=[{"id": "saved-id"}])])
+        saved = service.upsert(
+            prompt="Explain refunds",
+            system_prompt="You are a billing agent.",
+            user_prompt="Explain refunds",
+            response={"choices": []},
+            prompt_vector=[0.1, 0.2, 0.3],
+            exact_hash="hash-1",
+            metadata={"sparse_embedding_version": "v1"},
+        )
+
+        self.assertEqual(saved, "saved-id")
+        sql, params = self.session.calls[0]
+        self.assertIn("sparse_document", sql)
+        self.assertIn("to_tsvector('simple'", sql)
+        self.assertEqual(
+            params["sparse_document_text"],
+            "You are a billing agent. Explain refunds",
+        )
+        # The backend's versioned FTS contract overrides the Qdrant BM25 tag.
+        self.assertEqual(params["sparse_embedding_version"], "pg-fts-simple-v1")
+
+    def test_pgvector_exposes_hybrid_capability_and_calibrated_threshold(self):
+        service = self._service()
+        with (
+            patch.object(config, "PGVECTOR_HYBRID_ENABLED", True),
+            patch.object(config, "PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE", 0.016),
+            patch.object(config, "PGVECTOR_SEMANTIC_MIN_SCORE", 0.33),
+        ):
+            self.assertTrue(service.supports_hybrid)
+            self.assertAlmostEqual(service.semantic_candidate_threshold, 0.016)
+        with (
+            patch.object(config, "PGVECTOR_HYBRID_ENABLED", False),
+            patch.object(config, "PGVECTOR_SEMANTIC_MIN_SCORE", 0.33),
+        ):
+            self.assertAlmostEqual(service.semantic_candidate_threshold, 0.33)
+
 
 class PgVectorAsyncWrapperTests(unittest.IsolatedAsyncioTestCase):
     async def test_async_wrappers_delegate(self):

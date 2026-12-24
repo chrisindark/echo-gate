@@ -55,6 +55,13 @@ from app.core.events import (
     emit_provider_failure,
 )
 from app.core.logger import correlation_id_ctx_var, log_latency
+from app.core.metrics import (
+    estimated_provider_latency_seconds,
+    record_cache_lookup,
+    record_cache_savings,
+    record_provider_latency,
+)
+from app.core.pricing import calculate_cost
 from app.core.prompt_identity import (
     PROMPT_MODEL_PREFIX,
     PROMPT_SEGMENT_SEPARATOR,
@@ -369,6 +376,41 @@ class LlmRouterService:
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
         return task
+
+    def _record_cache_savings_metrics(
+        self,
+        *,
+        response: ChatCompletionResponse | None,
+        request: ChatCompletionRequest,
+        service_name: str,
+        layer: str,
+        lookup_ms: float | None,
+    ) -> None:
+        """Record estimated provider cost/latency avoided by a cache hit."""
+        try:
+            if response is None:
+                return
+            usage = response.usage
+            prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+            completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+            model = str(
+                getattr(response, "model", None) or getattr(request, "model", "") or ""
+            )
+            cost_saved = calculate_cost(
+                str(service_name or getattr(request, "service_name", "") or ""),
+                model,
+                prompt_tokens,
+                completion_tokens,
+            )
+            lookup_seconds = max(0.0, float(lookup_ms or 0.0) / 1000.0)
+            time_saved = max(0.0, estimated_provider_latency_seconds() - lookup_seconds)
+            record_cache_savings(
+                layer,
+                time_saved_seconds=time_saved,
+                cost_saved_usd=cost_saved,
+            )
+        except Exception:  # instrumentation must never affect cache serving
+            logger.debug("Failed to record cache savings metrics", exc_info=True)
 
     def _record_cache_hit(self, response: ChatCompletionResponse | None) -> None:
         """Bump the served entry's hit count and retention score, off the path.
@@ -1435,7 +1477,18 @@ class LlmRouterService:
         t_redis_end = time.perf_counter()
         breakdown["redis_exact_ms"] = round((t_redis_end - t_redis_start) * 1000, 2)
         if response:
+            if config.cache_layer_enabled("redis"):
+                record_cache_lookup("redis_exact", hit=True)
+                self._record_cache_savings_metrics(
+                    response=response,
+                    request=request,
+                    service_name=service_name,
+                    layer="redis_exact",
+                    lookup_ms=breakdown.get("redis_exact_ms"),
+                )
             return response, None
+        if config.cache_layer_enabled("redis"):
+            record_cache_lookup("redis_exact", hit=False)
 
         # 2. Try Exact Match in Qdrant
         t_qdrant_exact_start = time.perf_counter()
@@ -1447,6 +1500,15 @@ class LlmRouterService:
             (t_qdrant_exact_end - t_qdrant_exact_start) * 1000, 2
         )
         if response:
+            if config.cache_layer_enabled("qdrant_exact"):
+                record_cache_lookup("qdrant_exact", hit=True)
+                self._record_cache_savings_metrics(
+                    response=response,
+                    request=request,
+                    service_name=service_name,
+                    layer="qdrant_exact",
+                    lookup_ms=breakdown.get("qdrant_exact_ms"),
+                )
             use_redis_exact_matching = config.cache_layer_enabled("redis")
             if use_redis_exact_matching:
                 await self._save_to_redis_cache(
@@ -1458,6 +1520,8 @@ class LlmRouterService:
                     point_id=point_id,
                 )
             return response, None
+        if config.cache_layer_enabled("qdrant_exact"):
+            record_cache_lookup("qdrant_exact", hit=False)
 
         # 3. Try Semantic Match if Exact misses
         semantic_result = await self.evaluate_semantic_cache(request)
@@ -1466,8 +1530,27 @@ class LlmRouterService:
 
         if semantic_result.get("response"):
             response = semantic_result["response"]
+            source = (response.cache_info or {}).get("source")
+            layer = "qdrant_fast" if source == "qdrant_fast_path" else "qdrant_semantic"
+            record_cache_lookup(layer, hit=True)
+            self._record_cache_savings_metrics(
+                response=response,
+                request=request,
+                service_name=service_name,
+                layer=layer,
+                lookup_ms=(
+                    (semantic_result.get("latency_breakdown") or {}).get(
+                        "cache_lookup_total_ms"
+                    )
+                    or (semantic_result.get("latency_breakdown") or {}).get(
+                        "semantic_search_ms"
+                    )
+                ),
+            )
             self._strip_leaky_cache_info_fields(response.cache_info)
             return response, semantic_result
+        if config.cache_layer_enabled("qdrant_semantic"):
+            record_cache_lookup("qdrant_semantic", hit=False)
 
         return None, semantic_result
 
@@ -1803,8 +1886,10 @@ class LlmRouterService:
                 self.llm_cache_service.query_points_rrf,
                 system_prompt_vector=system_vector,
                 system_prompt_sparse=system_sparse,
+                system_prompt_text=system_prompt,
                 user_prompt_vector=user_vector,
                 user_prompt_sparse=user_sparse,
+                user_prompt_text=user_prompt,
                 filter_payload=None,
                 query_filter=query_filter,
                 limit=search_limit,
@@ -3290,6 +3375,8 @@ class LlmRouterService:
                 and latency_breakdown.get("provider_ms") is not None
                 else None
             )
+            if provider_latency_ms is not None and provider_latency_ms > 0:
+                record_provider_latency(provider_latency_ms / 1000.0)
             cache_lookup_latency_ms = (
                 int(latency_breakdown["cache_lookup_total_ms"])
                 if latency_breakdown

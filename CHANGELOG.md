@@ -12,6 +12,15 @@ changes' entry with a `[BREAKING]` marker.
 
 ### Added
 
+- HTTP `HEAD` support on every `GET` route for uptime monitors (same status/headers including `Content-Length`, empty body) via the outer HEAD middleware
+- Retired and deleted the interim dev-only `mcp-bridge/` directory; agentic MCP consumption will move to chain-mcp once its echo-gate contract/release lands (EG-8 follow-up)
+- pgvector hybrid sparse parity (Phase 9.3): Postgres FTS `sparse_document tsvector` (versioned `pg-fts-simple-v1`, GIN index, migration `b1c2d3e4f5a6`) fused with dense branches via RRF (`PGVECTOR_RRF_K`) and calibrated `PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE`; `PGVECTOR_HYBRID_ENABLED=false` falls back to dense-only
+- Prometheus observability: scrapeable `GET /metrics` with request/error counters, latency histograms, cache hit rate by layer, estimated cache time/cost saved, quota/bulkhead rejections, provider errors, circuit breaker state, and Celery queue depth; fail-open metrics initialization; Grafana dashboard; Helm `ServiceMonitor` and `PrometheusRule` alerts (5xx rate, breaker open, queue backlog, budget exhaustion)
+- Explicit analytics "unpriced" bucket for `cost_known=false` usage: dashboard `unpriced` breakdown (requests, tokens, per-model), `kpis.unpriced_requests`/`unpriced_tokens`, model breakdown `cost_known`, cost-job persistence of `extra_metadata.cost_known`, and an unpriced-usage warning card in the analytics UI
+- Per-tenant usage summary: `GET /api/v1/admin/tenants/usage` (`keys:read`) returns spend, tokens, requests, avg latency, cache-hit rate, and key health per tenant; `/admin/keys` now shows a range-selectable summary table alongside key create/list/rotate/revoke
+- Analytics metadata group-by: `GET /api/v1/analytics/dashboard?group_by=app|agent|workflow|customer_id` returns `metadata_breakdown` with spend, tokens, avg latency, and cache-hit rate per tag value; standalone `GET /api/v1/analytics/group-by`; dashboard UI selector shows spend/latency split by bounded metadata tags (`app`, `agent`, `workflow`, `customer_id`)
+- Webhook delivery hardening: HMAC-SHA256 `X-EchoGate-Signature` with delivery id + timestamp, bounded exponential retry with jitter, dead-letter persistence (`webhook_dead_letters`) with admin inspection (`GET /api/v1/admin/webhook-dead-letters/`, `webhooks:read`), and recursive prompt/credential stripping
+- OpenAI-compatible `POST /v1/embeddings` and Cohere/Jina-compatible `POST /v1/rerank` (plus `/api/v1` aliases), served through `inference-platform/`, with auth, quota/metering, traces, and structured `503 inference_unavailable` on engine outage
 - LLM-only minimal gateway profile: `CACHE_MODE=disabled` + `ENABLED_SURFACES` to run with no Redis/Qdrant/inference/Celery/web stack
 - Supabase Auth integration (AuthProvider, login/signup, user API keys)
 - `ALLOW_ANONYMOUS` request-time enforcement in `ApiKeyAuthGuard`

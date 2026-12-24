@@ -131,3 +131,75 @@ def test_analytics_controller_latency(mock_analytics_service):
             client.get("/api/v1/analytics/latency")
 
     app.dependency_overrides.clear()
+
+
+def test_analytics_controller_metadata_group_by(mock_analytics_service):
+    from app.modules.analytics.analytics_schema import (
+        MetadataBreakdownItem,
+        MetadataBreakdownResponse,
+    )
+
+    app.dependency_overrides[api_key_auth_guard] = _tenant_auth("t3")
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    mock_analytics_service.get_metadata_breakdown.return_value = (
+        MetadataBreakdownResponse(
+            group_by="customer_id",
+            time_range="7d",
+            items=[
+                MetadataBreakdownItem(
+                    value="cust-1",
+                    group_by="customer_id",
+                    requests=2,
+                    total_cost=0.75,
+                    total_tokens=150,
+                    avg_latency_ms=60.0,
+                    cache_hits=1,
+                    cache_hit_rate=50.0,
+                )
+            ],
+        )
+    )
+
+    with patch(
+        "app.modules.analytics.analytics_controller.AnalyticsService",
+        return_value=mock_analytics_service,
+    ):
+        client = TestClient(app)
+        resp = client.get(
+            "/api/v1/analytics/group-by?group_by=customer_id&time_range=7d&tenant_id=t3"
+        )
+        assert resp.status_code == 200
+        body = resp.json()["response"]
+        assert body["group_by"] == "customer_id"
+        assert body["items"][0]["value"] == "cust-1"
+        assert body["items"][0]["total_cost"] == 0.75
+        assert body["items"][0]["avg_latency_ms"] == 60.0
+        mock_analytics_service.get_metadata_breakdown.assert_called_once()
+        assert (
+            mock_analytics_service.get_metadata_breakdown.call_args.kwargs["group_by"]
+            == "customer_id"
+        )
+
+        invalid = client.get("/api/v1/analytics/group-by?group_by=email")
+        assert invalid.status_code == 422
+
+    app.dependency_overrides.clear()
+
+
+def test_analytics_controller_dashboard_forwards_group_by(mock_analytics_service):
+    app.dependency_overrides[api_key_auth_guard] = _tenant_auth("t4")
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+    mock_analytics_service.get_dashboard_data.side_effect = RuntimeError("stop")
+    with patch(
+        "app.modules.analytics.analytics_controller.AnalyticsService",
+        return_value=mock_analytics_service,
+    ):
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.get("/api/v1/analytics/dashboard?group_by=workflow")
+    assert resp.status_code == 500
+    assert (
+        mock_analytics_service.get_dashboard_data.call_args.kwargs["group_by"]
+        == "workflow"
+    )
+    app.dependency_overrides.clear()

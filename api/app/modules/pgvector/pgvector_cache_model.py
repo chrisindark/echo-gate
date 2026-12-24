@@ -61,6 +61,21 @@ class VectorColumn(UserDefinedType):
         return value
 
 
+class TSVectorColumn(UserDefinedType):
+    """Minimal ``tsvector`` type for the Phase 9.3 Postgres FTS column."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw: Any) -> str:
+        return "tsvector"
+
+    def process_bind_param(self, value: Any, dialect: Any) -> Any:
+        return value
+
+    def process_result_value(self, value: Any, dialect: Any) -> Any:
+        return value
+
+
 class LlmCacheVector(Base):
     __tablename__ = PGVECTOR_CACHE_TABLE
 
@@ -88,7 +103,8 @@ class LlmCacheVector(Base):
 
     embedding_model = Column(String(200), nullable=True, index=True)
     embedding_version = Column(String(100), nullable=True, index=True)
-    sparse_embedding_version = Column(String(100), nullable=True)
+    sparse_embedding_version = Column(String(100), nullable=True, index=True)
+    sparse_document = Column(TSVectorColumn(), nullable=True)
     prompt_version = Column(String(100), nullable=True, index=True)
     intent_prompt_version = Column(String(100), nullable=True)
     reranker_version = Column(String(100), nullable=True)

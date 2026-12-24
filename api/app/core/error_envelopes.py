@@ -37,7 +37,15 @@ Surface = Literal["openai", "anthropic"]
 
 # Exact paths only. `/chat/completions` sub-routes (diagnostics, estimate) and
 # the admin surfaces are gateway-native, so they keep `{"detail": ...}`.
-OPENAI_SURFACE_PATHS = frozenset({"/api/v1/chat/completions"})
+OPENAI_SURFACE_PATHS = frozenset(
+    {
+        "/api/v1/chat/completions",
+        "/v1/embeddings",
+        "/api/v1/embeddings",
+        "/v1/rerank",
+        "/api/v1/rerank",
+    }
+)
 ANTHROPIC_SURFACE_PATHS = frozenset({"/api/v1/messages", "/v1/messages"})
 
 
