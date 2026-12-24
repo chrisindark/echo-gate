@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
 from app.core.rls import ANONYMOUS_TENANT, get_rls_context
@@ -86,6 +86,54 @@ class ConversationService:
         self.db.commit()
         return True
 
+    def get_message(self, conversation_id: str, message_id: str) -> Message | None:
+        return (
+            self.db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+                Message.id == message_id,
+            )
+            .first()
+        )
+
+    def get_messages_before(
+        self, conversation_id: str, before_message: Message
+    ) -> list[Message]:
+        return (
+            self.db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+                Message.created_at < before_message.created_at,
+            )
+            .order_by(Message.created_at)
+            .all()
+        )
+
+    def update_assistant_message(
+        self,
+        conversation_id: str,
+        message_id: str,
+        user_id: str,
+        content: str,
+        tenant_id: str | None = None,
+    ) -> Message | None:
+        """Update an assistant message's text in place without changing order."""
+        conv = self.get_conversation(
+            conversation_id, user_id=user_id, tenant_id=tenant_id
+        )
+        if not conv:
+            return None
+        msg = self.get_message(conversation_id, message_id)
+        if not msg:
+            return None
+        if msg.role != "assistant":
+            raise ValueError("Only assistant messages can be edited.")
+        msg.content = content
+        conv.updated_at = datetime.now(UTC)
+        self.db.commit()
+        self.db.refresh(msg)
+        return msg
+
     def record_turn(
         self,
         conversation: Conversation,
@@ -93,12 +141,41 @@ class ConversationService:
         assistant_content: str,
         tenant_id: str | None = None,
         user_id: str | None = None,
+        replace_from_message_id: str | None = None,
     ) -> tuple[Message, Message]:
         """Atomically persist a user turn and assistant reply in one transaction,
 
-        touching conversation.updated_at.
+        touching conversation.updated_at. When ``replace_from_message_id`` is
+        supplied, the target message and every subsequent message in the
+        conversation are deleted inside the same transaction before inserting
+        the replacement turn.
         """
         now = datetime.now(UTC)
+        if replace_from_message_id:
+            target = self.get_message(conversation.id, replace_from_message_id)
+            if target is None:
+                raise ValueError("Message to replace was not found.")
+            if target.role != "user":
+                raise ValueError("Only user messages can be edited and replayed.")
+            (
+                self.db.query(Message)
+                .filter(
+                    Message.conversation_id == conversation.id,
+                    Message.created_at >= target.created_at,
+                )
+                .delete(synchronize_session=False)
+            )
+            last_prior = (
+                self.db.query(func.max(Message.created_at))
+                .filter(Message.conversation_id == conversation.id)
+                .scalar()
+            )
+            if last_prior is not None:
+                if last_prior.tzinfo is None:
+                    last_prior = last_prior.replace(tzinfo=UTC)
+                if now <= last_prior:
+                    now = last_prior + timedelta(microseconds=2)
+
         # The two rows would otherwise share one timestamp, and every read path
         # orders only by `created_at` — so the pair's order, and therefore the
         # prompt history sent on the next turn, would be undefined. Stamp the

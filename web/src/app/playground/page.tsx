@@ -736,7 +736,7 @@ export default function Home() {
       {/* Main Chat Area */}
       <main className="flex-1 flex flex-col h-full relative bg-background overflow-hidden min-w-0">
         {/* Playground Top Bar */}
-        <header className="h-14 border-b border-border bg-card/40 backdrop-blur-xs px-4 md:px-6 flex items-center justify-between shrink-0 select-none">
+        <header className="h-12 md:h-14 border-b border-border bg-card/40 backdrop-blur-xs px-2.5 sm:px-3 md:px-4 flex items-center justify-between shrink-0 select-none">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex items-center gap-2">
               <Terminal className="w-4 h-4 text-primary" />
@@ -860,7 +860,7 @@ export default function Home() {
         {/* Chat History / Output area */}
         <div
           ref={feedRef}
-          className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 min-w-0"
+          className="flex-1 overflow-y-auto px-2 py-3 sm:px-3 md:px-4 md:py-4 space-y-4 min-w-0"
           aria-busy={loading}
         >
           <AnimatePresence>
@@ -886,11 +886,11 @@ export default function Home() {
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="max-w-3xl mx-auto space-y-6 pb-8 min-w-0"
+                className="max-w-3xl mx-auto space-y-4 pb-4 min-w-0"
               >
                 {/* User Message */}
-                <div className="flex flex-col items-end gap-1.5 min-w-0">
-                  <div className="bg-primary text-primary-foreground px-4 py-3 rounded-2xl rounded-tr-sm max-w-[85%] min-w-0 text-sm sm:text-base shadow-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                <div className="flex flex-col items-end gap-1 min-w-0">
+                  <div className="bg-primary text-primary-foreground px-3.5 py-2.5 rounded-xl rounded-tr-sm max-w-[92%] sm:max-w-[88%] min-w-0 text-sm sm:text-base shadow-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                     {submittedPrompt}
                   </div>
                   <CopyButton
@@ -904,7 +904,7 @@ export default function Home() {
                 {/* AI Response or Error */}
                 <div className="flex justify-start min-w-0">
                   {error ? (
-                    <div className="bg-destructive/10 border border-destructive/30 text-destructive px-5 py-4 rounded-2xl rounded-tl-sm max-w-[95%] w-full min-w-0 shadow-sm space-y-2">
+                    <div className="bg-destructive/10 border border-destructive/30 text-destructive px-3 py-3 sm:px-4 sm:py-3.5 rounded-xl rounded-tl-sm w-full min-w-0 shadow-sm space-y-2">
                       <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
                         <AlertCircle className="w-4 h-4 shrink-0" />
                         <span>Gateway / Provider Error</span>
@@ -915,7 +915,7 @@ export default function Home() {
                       <RoutingDiagnosticsBox routing={routing} />
                     </div>
                   ) : (
-                    <div className="bg-card border border-border px-5 py-4 rounded-2xl rounded-tl-sm max-w-[95%] min-w-0 shadow-sm w-full overflow-hidden">
+                    <div className="bg-card border border-border px-3 py-3 sm:px-4 sm:py-3.5 rounded-xl rounded-tl-sm min-w-0 shadow-sm w-full overflow-hidden">
                       {/* Metadata Badges */}
                       {cacheStatus && (
                         <div className="flex flex-wrap items-center gap-2 mb-3 text-xs font-medium">
@@ -1152,7 +1152,7 @@ export default function Home() {
                           />
                         </div>
                       ) : isJsonResponse && !rawView && formattedJson ? (
-                        <pre className="p-4 rounded-xl bg-muted/40 border border-border/60 font-mono text-sm overflow-x-auto leading-relaxed text-success whitespace-pre">
+                        <pre className="p-3 rounded-xl bg-muted/40 border border-border/60 font-mono text-sm overflow-x-auto leading-relaxed text-success whitespace-pre">
                           <code>{formattedJson}</code>
                           {loading && (
                             <motion.span
@@ -1201,7 +1201,7 @@ export default function Home() {
         )}
 
         {/* Input Form */}
-        <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-gradient-to-t from-background via-background to-transparent pt-4">
+        <div className="px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:px-4 bg-gradient-to-t from-background via-background to-transparent">
           <div className="max-w-3xl mx-auto">
             <ChatComposer
               value={prompt}

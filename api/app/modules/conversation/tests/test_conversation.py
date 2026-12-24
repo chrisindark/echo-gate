@@ -35,6 +35,7 @@ from app.modules.conversation.conversation_controller import (
     api_v1_router as conversation_router,
 )
 from app.modules.conversation.conversation_model import Conversation, Message
+from app.modules.conversation.conversation_service import ConversationService
 
 
 def _create_test_app():
@@ -757,3 +758,444 @@ def test_streaming_persists_turn_before_done_event():
                         assert "persist" in events
 
     assert events == ["persist"]
+
+
+def test_edit_and_replay_truncates_and_sends_prior_history_only():
+    """Editing an earlier user message replays from that point and drops later turns."""
+    app, captured, router, SessionLocal = _create_test_app()
+    with TestClient(app) as client:
+        headers = {"X-Session-ID": "sess-replay-1"}
+        conv_id = client.post(
+            "/api/v1/conversations",
+            json={"title": "Replay Thread"},
+            headers=headers,
+        ).json()["response"]["id"]
+
+        # Turn 1
+        assert (
+            client.post(
+                f"/api/v1/conversations/{conv_id}/chat",
+                json={"model": "qwen3:8b", "message": "First question"},
+                headers=headers,
+            ).status_code
+            == 200
+        )
+        # Turn 2
+        assert (
+            client.post(
+                f"/api/v1/conversations/{conv_id}/chat",
+                json={"model": "qwen3:8b", "message": "Second question"},
+                headers=headers,
+            ).status_code
+            == 200
+        )
+        # Turn 3
+        assert (
+            client.post(
+                f"/api/v1/conversations/{conv_id}/chat",
+                json={"model": "qwen3:8b", "message": "Third question"},
+                headers=headers,
+            ).status_code
+            == 200
+        )
+
+        msgs = client.get(f"/api/v1/conversations/{conv_id}", headers=headers).json()[
+            "response"
+        ]["messages"]
+        assert len(msgs) == 6
+        turn2_user_id = msgs[2]["id"]
+
+        # Edit Turn 2 and replay with a new reply
+        router.return_response = ChatCompletionResponse(
+            id="chatcmpl-replay",
+            created=1234567891,
+            model="qwen3:8b",
+            choices=[
+                Choice(
+                    index=0,
+                    message=ChatMessage(role="assistant", content="Replayed reply"),
+                    finish_reason="stop",
+                )
+            ],
+            usage=Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15),
+        )
+        replay_res = client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={
+                "model": "qwen3:8b",
+                "message": "Edited second question",
+                "replace_from_message_id": turn2_user_id,
+            },
+            headers={**headers, "X-EchoGate-Cache": "bypass"},
+        )
+        assert replay_res.status_code == 200
+
+        # Only Turn 1 + edited Turn 2 prompt should be sent to the LLM
+        sent = captured["calls"][-1]["messages"]
+        assert sent == [
+            ("user", "First question"),
+            ("assistant", "Assistant reply"),
+            ("user", "Edited second question"),
+        ]
+        assert captured["calls"][-1]["request"].cache_bypassed is True
+
+        # DB now has exactly 4 messages (Turn 1 + edited Turn 2)
+        after_msgs = client.get(
+            f"/api/v1/conversations/{conv_id}", headers=headers
+        ).json()["response"]["messages"]
+        assert [(m["role"], m["content"]) for m in after_msgs] == [
+            ("user", "First question"),
+            ("assistant", "Assistant reply"),
+            ("user", "Edited second question"),
+            ("assistant", "Replayed reply"),
+        ]
+
+
+def test_edit_and_replay_failure_preserves_existing_history():
+    """If the replay fails upstream, existing messages must remain untouched."""
+    app, _captured, router, _SessionLocal = _create_test_app()
+    with TestClient(app) as client:
+        headers = {"X-Session-ID": "sess-replay-fail"}
+        conv_id = client.post(
+            "/api/v1/conversations",
+            json={"title": "Replay Fail"},
+            headers=headers,
+        ).json()["response"]["id"]
+
+        client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "Original prompt"},
+            headers=headers,
+        )
+        before_msgs = client.get(
+            f"/api/v1/conversations/{conv_id}", headers=headers
+        ).json()["response"]["messages"]
+        assert len(before_msgs) == 2
+
+        router.raise_exception = RuntimeError("All providers down")
+        with pytest.raises(RuntimeError, match="All providers down"):
+            client.post(
+                f"/api/v1/conversations/{conv_id}/chat",
+                json={
+                    "model": "qwen3:8b",
+                    "message": "Edited prompt",
+                    "replace_from_message_id": before_msgs[0]["id"],
+                },
+                headers=headers,
+            )
+
+        after_msgs = client.get(
+            f"/api/v1/conversations/{conv_id}", headers=headers
+        ).json()["response"]["messages"]
+        assert after_msgs == before_msgs
+
+
+def test_edit_and_replay_streaming_replaces_atomically():
+    """Streaming replay replaces the target turn and later turns before [DONE]."""
+    app, captured, router, _SessionLocal = _create_test_app()
+    with TestClient(app) as client:
+        headers = {"X-Session-ID": "sess-replay-stream"}
+        conv_id = client.post(
+            "/api/v1/conversations",
+            json={"title": "Stream Replay"},
+            headers=headers,
+        ).json()["response"]["id"]
+
+        client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "Turn 1"},
+            headers=headers,
+        )
+        client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "Turn 2"},
+            headers=headers,
+        )
+        msgs = client.get(f"/api/v1/conversations/{conv_id}", headers=headers).json()[
+            "response"
+        ]["messages"]
+        assert len(msgs) == 4
+
+        router.return_response = ChatCompletionResponse(
+            id="chatcmpl-stream-replay",
+            created=1234567892,
+            model="qwen3:8b",
+            choices=[
+                Choice(
+                    index=0,
+                    message=ChatMessage(
+                        role="assistant", content="Streamed replacement"
+                    ),
+                    finish_reason="stop",
+                )
+            ],
+            usage=Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15),
+        )
+        with client.stream(
+            "POST",
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={
+                "model": "qwen3:8b",
+                "message": "Turn 1 edited",
+                "stream": True,
+                "replace_from_message_id": msgs[0]["id"],
+            },
+            headers={**headers, "X-EchoGate-Cache": "bypass"},
+        ) as resp:
+            assert resp.status_code == 200
+            _ = list(resp.iter_lines())
+
+        assert captured["calls"][-1]["messages"] == [("user", "Turn 1 edited")]
+        after_msgs = client.get(
+            f"/api/v1/conversations/{conv_id}", headers=headers
+        ).json()["response"]["messages"]
+        assert [(m["role"], m["content"]) for m in after_msgs] == [
+            ("user", "Turn 1 edited"),
+            ("assistant", "Streamed replacement"),
+        ]
+
+
+def test_edit_and_replay_validation_errors_and_isolation():
+    """Missing target -> 404, assistant target -> 400, other caller -> 404."""
+    app, _captured, _router, _SessionLocal = _create_test_app()
+    with TestClient(app) as client:
+        headers_a = {"X-Session-ID": "sess-owner-a"}
+        headers_b = {"X-Session-ID": "sess-owner-b"}
+        conv_id = client.post(
+            "/api/v1/conversations",
+            json={"title": "Isolated"},
+            headers=headers_a,
+        ).json()["response"]["id"]
+
+        client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "Hello"},
+            headers=headers_a,
+        )
+        msgs = client.get(f"/api/v1/conversations/{conv_id}", headers=headers_a).json()[
+            "response"
+        ]["messages"]
+        user_id_msg = msgs[0]["id"]
+        assistant_id_msg = msgs[1]["id"]
+
+        # Missing message ID -> 404
+        res_missing = client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={
+                "model": "qwen3:8b",
+                "message": "Edited",
+                "replace_from_message_id": "does-not-exist",
+            },
+            headers=headers_a,
+        )
+        assert res_missing.status_code == 404
+
+        # Assistant message ID -> 400
+        res_role = client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={
+                "model": "qwen3:8b",
+                "message": "Edited",
+                "replace_from_message_id": assistant_id_msg,
+            },
+            headers=headers_a,
+        )
+        assert res_role.status_code == 400
+
+        # Other caller -> 404
+        res_other = client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={
+                "model": "qwen3:8b",
+                "message": "Hijack",
+                "replace_from_message_id": user_id_msg,
+            },
+            headers=headers_b,
+        )
+        assert res_other.status_code == 404
+
+
+def test_patch_assistant_message_endpoint():
+    """PATCH updates assistant message text in place and rejects user messages / non-owners."""
+    app, _captured, _router, _SessionLocal = _create_test_app()
+    with TestClient(app) as client:
+        headers_a = {"X-Session-ID": "sess-patch-a"}
+        headers_b = {"X-Session-ID": "sess-patch-b"}
+        conv_id = client.post(
+            "/api/v1/conversations",
+            json={"title": "Patch Test"},
+            headers=headers_a,
+        ).json()["response"]["id"]
+
+        client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "Prompt"},
+            headers=headers_a,
+        )
+        msgs = client.get(f"/api/v1/conversations/{conv_id}", headers=headers_a).json()[
+            "response"
+        ]["messages"]
+        user_msg_id = msgs[0]["id"]
+        assistant_msg_id = msgs[1]["id"]
+        original_created_at = msgs[1]["created_at"]
+
+        # Non-owner gets 404
+        assert (
+            client.patch(
+                f"/api/v1/conversations/{conv_id}/messages/{assistant_msg_id}",
+                json={"content": "Tampered"},
+                headers=headers_b,
+            ).status_code
+            == 404
+        )
+
+        # User message gets 400
+        assert (
+            client.patch(
+                f"/api/v1/conversations/{conv_id}/messages/{user_msg_id}",
+                json={"content": "Edited user"},
+                headers=headers_a,
+            ).status_code
+            == 400
+        )
+
+        # Missing message gets 404
+        assert (
+            client.patch(
+                f"/api/v1/conversations/{conv_id}/messages/missing-id",
+                json={"content": "Nope"},
+                headers=headers_a,
+            ).status_code
+            == 404
+        )
+
+        # Valid assistant edit succeeds and preserves created_at ordering
+        patch_res = client.patch(
+            f"/api/v1/conversations/{conv_id}/messages/{assistant_msg_id}",
+            json={"content": "Corrected assistant reply"},
+            headers=headers_a,
+        )
+        assert patch_res.status_code == 200
+        body = patch_res.json()["response"]
+        assert body["id"] == assistant_msg_id
+        assert body["content"] == "Corrected assistant reply"
+        assert body["created_at"] == original_created_at
+
+        after_msgs = client.get(
+            f"/api/v1/conversations/{conv_id}", headers=headers_a
+        ).json()["response"]["messages"]
+        assert [(m["role"], m["content"]) for m in after_msgs] == [
+            ("user", "Prompt"),
+            ("assistant", "Corrected assistant reply"),
+        ]
+
+
+def test_patch_assistant_message_rejects_blank_content():
+    app, _captured, _router, _SessionLocal = _create_test_app()
+    with TestClient(app) as client:
+        headers = {"X-Session-ID": "sess-patch-blank"}
+        conv_id = client.post(
+            "/api/v1/conversations",
+            json={"title": "Blank Patch"},
+            headers=headers,
+        ).json()["response"]["id"]
+        client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "Prompt"},
+            headers=headers,
+        )
+        msgs = client.get(f"/api/v1/conversations/{conv_id}", headers=headers).json()[
+            "response"
+        ]["messages"]
+        res = client.patch(
+            f"/api/v1/conversations/{conv_id}/messages/{msgs[1]['id']}",
+            json={"content": "   \n  "},
+            headers=headers,
+        )
+        assert res.status_code == 422
+
+
+def test_record_turn_replace_missing_target_aborts_without_appending():
+    app, _captured, _router, SessionLocal = _create_test_app()
+    with TestClient(app) as client:
+        headers = {"X-Session-ID": "sess-replace-race"}
+        conv_id = client.post(
+            "/api/v1/conversations",
+            json={"title": "Replace Race"},
+            headers=headers,
+        ).json()["response"]["id"]
+        client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "Original"},
+            headers=headers,
+        )
+
+    with SessionLocal() as db:
+        conv = db.query(Conversation).filter(Conversation.id == conv_id).first()
+        assert conv is not None
+        svc = ConversationService(db)
+        before = svc.get_conversation_messages(conv_id)
+        with pytest.raises(ValueError, match="not found"):
+            svc.record_turn(
+                conversation=conv,
+                user_content="Edited",
+                assistant_content="Reply",
+                tenant_id=conv.tenant_id,
+                user_id=conv.user_id,
+                replace_from_message_id="missing-message-id",
+            )
+        db.rollback()
+        after = svc.get_conversation_messages(conv_id)
+        assert [(m.id, m.role, m.content) for m in after] == [
+            (m.id, m.role, m.content) for m in before
+        ]
+
+
+def test_streaming_replay_failure_preserves_existing_history():
+    """A mid-stream provider failure must not delete or replace stored turns."""
+    app, _captured, router, _SessionLocal = _create_test_app()
+    with TestClient(app) as client:
+        headers = {"X-Session-ID": "sess-stream-fail-replay"}
+        conv_id = client.post(
+            "/api/v1/conversations",
+            json={"title": "Stream Fail"},
+            headers=headers,
+        ).json()["response"]["id"]
+        client.post(
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={"model": "qwen3:8b", "message": "Keep me"},
+            headers=headers,
+        )
+        before = client.get(f"/api/v1/conversations/{conv_id}", headers=headers).json()[
+            "response"
+        ]["messages"]
+        assert len(before) == 2
+
+        async def failing_stream(request, api_key=None, **kwargs):
+            from app.modules.chat.chat_schema import response_to_stream_chunks
+
+            full = await router.generate_completion(request, api_key)
+            chunks = list(response_to_stream_chunks(full))
+            yield chunks[0]
+            raise RuntimeError("stream interrupted")
+
+        router.generate_stream = failing_stream
+        with client.stream(
+            "POST",
+            f"/api/v1/conversations/{conv_id}/chat",
+            json={
+                "model": "qwen3:8b",
+                "message": "Replacement",
+                "stream": True,
+                "replace_from_message_id": before[0]["id"],
+            },
+            headers=headers,
+        ) as resp:
+            assert resp.status_code == 200
+            body = "\n".join(resp.iter_lines())
+        assert "error" in body.lower()
+
+        after = client.get(f"/api/v1/conversations/{conv_id}", headers=headers).json()[
+            "response"
+        ]["messages"]
+        assert after == before

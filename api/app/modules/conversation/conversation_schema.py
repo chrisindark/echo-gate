@@ -20,6 +20,17 @@ class MessageCreate(BaseModel):
     content: str
 
 
+class MessageUpdate(BaseModel):
+    content: str = Field(min_length=1, max_length=MAX_CONVERSATION_MESSAGE_CHARS)
+
+    @field_validator("content")
+    @classmethod
+    def _validate_content(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Message content cannot be blank.")
+        return value
+
+
 class MessageResponse(BaseModel):
     id: str
     conversation_id: str
@@ -83,3 +94,4 @@ class ChatCompletionRequestWithConversation(BaseModel):
     guardrails: GuardrailsConfig | bool | Literal["block", "inject", "off"] | None = (
         None
     )
+    replace_from_message_id: str | None = None

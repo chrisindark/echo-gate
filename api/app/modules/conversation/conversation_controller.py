@@ -37,6 +37,8 @@ from app.modules.conversation.conversation_schema import (
     ConversationResponse,
     ConversationUpdate,
     ConversationWithMessagesResponse,
+    MessageResponse,
+    MessageUpdate,
 )
 from app.modules.conversation.conversation_service import ConversationService
 from app.modules.llm.llm_router_service import LlmRouterService
@@ -55,8 +57,18 @@ def _persist_conversation_turn(
     user_content: str,
     assistant_content: str,
     fallback_db: Session | None = None,
+    replace_from_message_id: str | None = None,
 ) -> None:
     """Atomically record the user turn and assistant reply after a stream completes."""
+    record_kwargs: dict[str, object] = {
+        "user_content": user_content,
+        "assistant_content": assistant_content,
+        "tenant_id": tenant_id,
+        "user_id": user_id,
+    }
+    if replace_from_message_id is not None:
+        record_kwargs["replace_from_message_id"] = replace_from_message_id
+
     # Try using task_db_session first (production background session)
     try:
         from app.core.database import task_db_session
@@ -67,13 +79,7 @@ def _persist_conversation_turn(
                 conversation_id, user_id=user_id, tenant_id=tenant_id
             )
             if conv:
-                svc.record_turn(
-                    conversation=conv,
-                    user_content=user_content,
-                    assistant_content=assistant_content,
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                )
+                svc.record_turn(conversation=conv, **record_kwargs)
                 return
     except Exception:
         pass
@@ -86,13 +92,7 @@ def _persist_conversation_turn(
                 conversation_id, user_id=user_id, tenant_id=tenant_id
             )
             if conv:
-                svc.record_turn(
-                    conversation=conv,
-                    user_content=user_content,
-                    assistant_content=assistant_content,
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                )
+                svc.record_turn(conversation=conv, **record_kwargs)
         except Exception as err:
             logger.error("Failed to persist streaming conversation turn: %s", err)
 
@@ -195,12 +195,43 @@ def delete_conversation(
     )
 
 
+@api_v1_router.patch(
+    "/{conversation_id}/messages/{message_id}",
+    response_model=BaseAPIResponse[MessageResponse],
+    dependencies=[Depends(api_key_auth_optional_guard)],
+)
+def update_assistant_message(
+    http_request: Request,
+    conversation_id: str,
+    message_id: str,
+    request: MessageUpdate,
+    db: Session = Depends(get_db),
+):
+    user_id = resolve_caller_user(http_request)
+    tenant_id = getattr(http_request.state, "tenant_id", None) or ANONYMOUS_TENANT
+    svc = ConversationService(db)
+    try:
+        msg = svc.update_assistant_message(
+            conversation_id=conversation_id,
+            message_id=message_id,
+            user_id=user_id,
+            content=request.content,
+            tenant_id=tenant_id,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return BaseAPIResponse.success_response(msg)
+
+
 def _load_conversation_context(
     db: Session,
     conversation_id: str,
     user_id: str,
     tenant_id: str,
     *,
+    replace_from_message_id: str | None = None,
     release_transaction: bool = False,
 ):
     """Fetch conversation ownership and prior messages in one worker-thread call.
@@ -214,15 +245,28 @@ def _load_conversation_context(
     if not conv:
         if release_transaction and hasattr(db, "rollback"):
             db.rollback()
-        return None, []
+        return None, [], 404, "Conversation not found"
 
-    db_messages = svc.get_conversation_messages(conversation_id)
+    if replace_from_message_id:
+        target = svc.get_message(conversation_id, replace_from_message_id)
+        if not target:
+            if release_transaction and hasattr(db, "rollback"):
+                db.rollback()
+            return conv, [], 404, "Message not found"
+        if target.role != "user":
+            if release_transaction and hasattr(db, "rollback"):
+                db.rollback()
+            return conv, [], 400, "Only user messages can be edited and replayed"
+        db_messages = svc.get_messages_before(conversation_id, target)
+    else:
+        db_messages = svc.get_conversation_messages(conversation_id)
+
     history_messages = [
         ChatMessage(role=m.role, content=m.content) for m in db_messages
     ]
     if release_transaction and hasattr(db, "rollback"):
         db.rollback()
-    return conv, history_messages
+    return conv, history_messages, None, None
 
 
 @api_v1_router.post(
@@ -240,16 +284,20 @@ async def chat_in_conversation(
     user_id = resolve_caller_user(http_request)
     tenant_id = getattr(http_request.state, "tenant_id", None) or ANONYMOUS_TENANT
 
-    conv, history_messages = await asyncio.to_thread(
+    conv, history_messages, err_status, err_detail = await asyncio.to_thread(
         _load_conversation_context,
         db,
         conversation_id,
         user_id,
         tenant_id,
+        replace_from_message_id=request.replace_from_message_id,
         release_transaction=True,
     )
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
+    if err_status is not None or not conv:
+        raise HTTPException(
+            status_code=err_status or 404,
+            detail=err_detail or "Conversation not found",
+        )
 
     # Append the new user turn for completion
     history_messages.append(ChatMessage(role="user", content=request.message))
@@ -335,14 +383,20 @@ async def chat_in_conversation(
                 elif full_reply:
                     # Persist before DONE: a client that sees the terminal event
                     # must not have to keep the connection open for a DB write.
+                    persist_kwargs: dict[str, object] = {
+                        "conversation_id": conversation_id,
+                        "user_id": user_id,
+                        "tenant_id": tenant_id,
+                        "user_content": persisted_user_message,
+                        "assistant_content": full_reply,
+                        "fallback_db": db,
+                    }
+                    if request.replace_from_message_id is not None:
+                        persist_kwargs["replace_from_message_id"] = (
+                            request.replace_from_message_id
+                        )
                     await asyncio.to_thread(
-                        _persist_conversation_turn,
-                        conversation_id=conversation_id,
-                        user_id=user_id,
-                        tenant_id=tenant_id,
-                        user_content=persisted_user_message,
-                        assistant_content=full_reply,
-                        fallback_db=db,
+                        _persist_conversation_turn, **persist_kwargs
                     )
                 else:
                     logger.warning(
@@ -419,14 +473,19 @@ async def chat_in_conversation(
         )
     elif assistant_content is not None:
         svc = ConversationService(db)
-        await asyncio.to_thread(
-            svc.record_turn,
-            conversation=conv,
-            user_content=persisted_user_message,
-            assistant_content=assistant_content,
-            tenant_id=tenant_id,
-            user_id=user_id,
-        )
+        record_kwargs: dict[str, object] = {
+            "conversation": conv,
+            "user_content": persisted_user_message,
+            "assistant_content": assistant_content,
+            "tenant_id": tenant_id,
+            "user_id": user_id,
+        }
+        if request.replace_from_message_id is not None:
+            record_kwargs["replace_from_message_id"] = request.replace_from_message_id
+        try:
+            await asyncio.to_thread(svc.record_turn, **record_kwargs)
+        except ValueError as err:
+            raise HTTPException(status_code=409, detail=str(err)) from err
     else:
         logger.warning(
             "LLM completion returned no content for conversation %s; turn not persisted.",
