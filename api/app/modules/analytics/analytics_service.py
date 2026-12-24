@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
+from app.core.pricing import get_model_price_info
 from app.core.time_ranges import resolve_time_range
 from app.modules.analytics.analytics_schema import (
     AnalyticsDashboardResponse,
@@ -18,15 +19,72 @@ from app.modules.analytics.analytics_schema import (
     LatencyMetricsResponse,
     LatencyPercentiles,
     LatencyTimeSeriesPoint,
+    MetadataBreakdownItem,
+    MetadataBreakdownResponse,
     ModelBreakdownItem,
     PromptBreakdownItem,
     TimeSeriesDataPoint,
     TopIntentItem,
+    UnpricedBucketResponse,
+    UnpricedModelItem,
 )
 from app.modules.gateway_requests.gateway_requests_model import GatewayRequestLog
 from app.modules.llm_usage.llm_usage_model import LlmUsageLog
 
 logger = logging.getLogger(__name__)
+
+#: Bounded attribution tags accepted by the metadata group-by surface.
+METADATA_GROUP_BY_TAGS = ("app", "agent", "workflow", "customer_id")
+
+
+def validate_metadata_group_by(group_by: str) -> str:
+    tag = (group_by or "").strip()
+    if tag not in METADATA_GROUP_BY_TAGS:
+        allowed = ", ".join(METADATA_GROUP_BY_TAGS)
+        raise ValueError(
+            f"Unsupported metadata group_by {group_by!r}; expected one of: {allowed}"
+        )
+    return tag
+
+
+def _metadata_tag_value(metadata: Any, tag: str) -> str | None:
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except Exception:
+            return None
+    if not isinstance(metadata, dict):
+        return None
+    value = metadata.get(tag)
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (str, int, float)):
+        text = str(value).strip()
+        return text or None
+    return None
+
+
+def _usage_cost_known(
+    service_name: str | None, model: str | None, extra_metadata: Any = None
+) -> bool:
+    """Whether a usage row's model has a catalog price.
+
+    ``extra_metadata.cost_known`` wins when present (persisted by the cost job);
+    older rows fall back to the live pricing catalog so a catalog reload can
+    reclassify them without a migration.
+    """
+    extra = extra_metadata
+    if isinstance(extra, str):
+        try:
+            extra = json.loads(extra)
+        except Exception:
+            extra = None
+    if isinstance(extra, dict) and isinstance(extra.get("cost_known"), bool):
+        return bool(extra["cost_known"])
+    _, _, cost_known = get_model_price_info(str(service_name or ""), str(model or ""))
+    return bool(cost_known)
 
 
 def _calculate_percentile(data: list[float], percentile: float) -> float | None:
@@ -65,13 +123,23 @@ class AnalyticsService:
         start_time: datetime | None = None,
         end_time: datetime | None = None,
         tenant_id: str | None = None,
+        group_by: str | None = "app",
     ) -> AnalyticsDashboardResponse:
         start_time, end_time, time_range_label = self._resolve_time_range(
             time_range=time_range, start_time=start_time, end_time=end_time
         )
+        resolved_group_by = (
+            validate_metadata_group_by(group_by) if group_by is not None else None
+        )
 
-        # 1. KPIs
-        kpis = self._calculate_kpis(start_time, end_time, tenant_id)
+        # 1. KPIs (known spend) + explicit unpriced bucket
+        unpriced = self._calculate_unpriced_bucket(start_time, end_time, tenant_id)
+        kpis = self._calculate_kpis(start_time, end_time, tenant_id).model_copy(
+            update={
+                "unpriced_requests": unpriced.requests,
+                "unpriced_tokens": unpriced.total_tokens,
+            }
+        )
 
         # 2. Cache Performance
         cache_perf = self._calculate_cache_performance(start_time, end_time, tenant_id)
@@ -84,6 +152,14 @@ class AnalyticsService:
         # 4. Prompt-level cost attribution (system-prompt hash)
         prompt_breakdown = self._calculate_prompt_breakdown(
             start_time, end_time, tenant_id
+        )
+
+        # 4b. Bounded metadata tag split (spend from usage, latency from traces)
+        metadata_breakdown = self._calculate_metadata_breakdown(
+            start_time,
+            end_time,
+            tenant_id,
+            resolved_group_by,
         )
 
         # 5. Time Series
@@ -106,6 +182,9 @@ class AnalyticsService:
             cache_performance=cache_perf,
             model_breakdown=model_breakdown,
             prompt_breakdown=prompt_breakdown,
+            metadata_group_by=resolved_group_by,
+            metadata_breakdown=metadata_breakdown,
+            unpriced=unpriced,
             evaluations=evaluations,
             top_intents=top_intents,
             latency_metrics=latency_metrics,
@@ -218,9 +297,74 @@ class AnalyticsService:
                 requests=row.requests or 0,
                 total_cost=float(row.total_cost or 0.0),
                 total_tokens=int(row.total_tokens or 0),
+                cost_known=bool(
+                    get_model_price_info(str(row.provider or ""), str(row.model or ""))[
+                        2
+                    ]
+                ),
             )
             for row in results
         ]
+
+    def _calculate_unpriced_bucket(
+        self, start_time: datetime, end_time: datetime, tenant_id: str | None
+    ) -> UnpricedBucketResponse:
+        """Aggregate usage rows whose model/provider has no catalog price.
+
+        Rows are classified with :func:`_usage_cost_known` (persisted
+        ``extra_metadata.cost_known`` first, live catalog fallback). Legitimately
+        free models (e.g. ``ollama`` or ``:free`` openrouter entries) have an
+        explicit zero price in the catalog and are therefore *not* unpriced.
+        """
+        query = self.db_session_read.query(
+            LlmUsageLog.service_name,
+            LlmUsageLog.model,
+            LlmUsageLog.total_tokens,
+            LlmUsageLog.cost,
+            LlmUsageLog.extra_metadata,
+        ).filter(
+            LlmUsageLog.created_at >= start_time,
+            LlmUsageLog.created_at <= end_time,
+        )
+        if tenant_id:
+            query = query.filter(LlmUsageLog.tenant_id == tenant_id)
+
+        stats: dict[tuple[str, str], dict[str, Any]] = defaultdict(
+            lambda: {"requests": 0, "total_tokens": 0, "total_cost": 0.0}
+        )
+        for row in query.all():
+            provider = str(row.service_name or "unknown")
+            model = str(row.model or "unknown")
+            if _usage_cost_known(provider, model, row.extra_metadata):
+                continue
+            bucket = stats[(provider, model)]
+            bucket["requests"] += 1
+            bucket["total_tokens"] += int(row.total_tokens or 0)
+            bucket["total_cost"] += float(row.cost or 0.0)
+
+        models = [
+            UnpricedModelItem(
+                provider=provider,
+                model=model,
+                requests=bucket["requests"],
+                total_tokens=bucket["total_tokens"],
+                total_cost=round(bucket["total_cost"], 6),
+            )
+            for (provider, model), bucket in stats.items()
+        ]
+        models.sort(
+            key=lambda item: (
+                -item.requests,
+                -item.total_tokens,
+                item.provider,
+                item.model,
+            )
+        )
+        return UnpricedBucketResponse(
+            requests=sum(item.requests for item in models),
+            total_tokens=sum(item.total_tokens for item in models),
+            models=models,
+        )
 
     def _calculate_prompt_breakdown(
         self, start_time: datetime, end_time: datetime, tenant_id: str | None
@@ -254,6 +398,132 @@ class AnalyticsService:
             )
             for row in results
         ]
+
+    def _calculate_metadata_breakdown(
+        self,
+        start_time: datetime,
+        end_time: datetime,
+        tenant_id: str | None,
+        group_by: str | None,
+    ) -> list[MetadataBreakdownItem]:
+        """Split spend (usage) and latency (traces) by one bounded metadata tag.
+
+        The two tables are aggregated independently because spend lives on
+        ``llm_usage_logs`` while latency lives on ``gateway_requests``; rows
+        without the tag (or with no metadata) land in the ``value=None``
+        bucket so the split still accounts for the whole window.
+        """
+        if group_by is None:
+            return []
+        tag = validate_metadata_group_by(group_by)
+
+        stats: dict[str | None, dict[str, Any]] = defaultdict(
+            lambda: {
+                "usage_requests": 0,
+                "gateway_requests": 0,
+                "total_cost": 0.0,
+                "total_tokens": 0,
+                "latency_sum": 0.0,
+                "latency_count": 0,
+                "cache_hits": 0,
+            }
+        )
+
+        usage_query = self.db_session_read.query(
+            LlmUsageLog.metadata_,
+            LlmUsageLog.cost,
+            LlmUsageLog.total_tokens,
+        ).filter(
+            LlmUsageLog.created_at >= start_time,
+            LlmUsageLog.created_at <= end_time,
+        )
+        if tenant_id:
+            usage_query = usage_query.filter(LlmUsageLog.tenant_id == tenant_id)
+        for row in usage_query.all():
+            key = _metadata_tag_value(row.metadata_, tag)
+            bucket = stats[key]
+            bucket["usage_requests"] += 1
+            bucket["total_cost"] += float(row.cost or 0.0)
+            bucket["total_tokens"] += int(row.total_tokens or 0)
+
+        gateway_query = self.db_session_read.query(
+            GatewayRequestLog.metadata_,
+            GatewayRequestLog.latency_ms,
+            GatewayRequestLog.routing_decision,
+        ).filter(
+            GatewayRequestLog.created_at >= start_time,
+            GatewayRequestLog.created_at <= end_time,
+        )
+        if tenant_id:
+            gateway_query = gateway_query.filter(
+                GatewayRequestLog.tenant_id == tenant_id
+            )
+        for row in gateway_query.all():
+            key = _metadata_tag_value(row.metadata_, tag)
+            bucket = stats[key]
+            bucket["gateway_requests"] += 1
+            if row.latency_ms is not None:
+                bucket["latency_sum"] += float(row.latency_ms)
+                bucket["latency_count"] += 1
+            if row.routing_decision and row.routing_decision != "LLM":
+                bucket["cache_hits"] += 1
+
+        items: list[MetadataBreakdownItem] = []
+        for key, bucket in stats.items():
+            requests = max(bucket["usage_requests"], bucket["gateway_requests"])
+            avg_latency = (
+                round(bucket["latency_sum"] / bucket["latency_count"], 2)
+                if bucket["latency_count"] > 0
+                else 0.0
+            )
+            cache_hit_rate = (
+                round(bucket["cache_hits"] / bucket["gateway_requests"] * 100.0, 2)
+                if bucket["gateway_requests"] > 0
+                else 0.0
+            )
+            items.append(
+                MetadataBreakdownItem(
+                    value=key,
+                    group_by=tag,
+                    requests=requests,
+                    total_cost=round(bucket["total_cost"], 6),
+                    total_tokens=bucket["total_tokens"],
+                    avg_latency_ms=avg_latency,
+                    cache_hits=bucket["cache_hits"],
+                    cache_hit_rate=cache_hit_rate,
+                )
+            )
+        items.sort(
+            key=lambda item: (
+                -item.total_cost,
+                -item.requests,
+                item.value is None,
+                item.value or "",
+            )
+        )
+        return items
+
+    def get_metadata_breakdown(
+        self,
+        group_by: str = "app",
+        time_range: str | None = None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        tenant_id: str | None = None,
+    ) -> MetadataBreakdownResponse:
+        """Standalone metadata group-by over the requested analytics window."""
+        resolved_group_by = validate_metadata_group_by(group_by)
+        start_time, end_time, time_range_label = self._resolve_time_range(
+            time_range=time_range, start_time=start_time, end_time=end_time
+        )
+        items = self._calculate_metadata_breakdown(
+            start_time, end_time, tenant_id, resolved_group_by
+        )
+        return MetadataBreakdownResponse(
+            group_by=resolved_group_by,
+            time_range=time_range_label,
+            items=items,
+        )
 
     def _calculate_time_series(
         self, start_time: datetime, end_time: datetime, tenant_id: str | None

@@ -26,12 +26,12 @@ contract-driven MCP server project instead. This removes the former "MCP
 Server" plan section; revisit natively only if that project cannot cover the
 use case.
 
-Interim (2026-10-21): while the external MCP server is still early (it cannot
-yet compile OpenAPI contracts or serve MCP transports), a **local-only
-FastMCP bridge** lives in `mcp-bridge/` (own venv, outside `app/`, excluded
-from Docker and the OpenAPI snapshot) so `agent-forge` can consume the gateway
-over MCP today. The decision above still stands — `mcp-bridge/` is throwaway
-dev tooling to be deleted once the external server covers the use case.
+Retired (2026-12-24): the interim local-only FastMCP bridge in `mcp-bridge/`
+has been deleted. Echo Gate continues not to ship its own MCP endpoint; the
+agentic/IDE surface will be consumed through `chain-mcp` once its curated
+`echo-gate` OpenAPI contract/bundle development and release land (CO-2 / EG-8
+follow-up). No in-repo MCP endpoint is planned unless that project cannot cover
+the use case.
 
 Adopted capabilities that already exist are recorded in the
 [delivery archive](archive/ROADMAP_HISTORY.md#landed); everything below is open
@@ -55,9 +55,9 @@ the whole document.
 | 4 — Open-core & commercialization   | Seams landed; portal/metering remainder is cloud-tier work outside this repo (tracked below) | [Phase 4 remainder](#phase-4-remainder--cloud-tier-follow-ups-outside-the-oss-repo) |
 | 5 — Gateway evolution               | ✅ complete                                                                                  | —                                                                                   |
 | 6 — Interop & SDK parity            | ✅ complete (2026-11-18)                                                                     | —                                                                                   |
-| 7 — SaaS operations & compliance    | 🚧 in progress — 7.2/7.3/7.4/7.6 landed; 7.1 metrics + 7.5 webhook hardening open     | [Phase 7](#phase-7--saas-operations--compliance)                                    |
-| 8 — Data plane & commercial surface | 🚧 in progress — 8.2/8.3 landed; 8.4/8.5/8.6 partial; 8.1 embeddings/rerank open     | [Phase 8](#phase-8--data-plane--commercial-surface)                                 |
-| 9 — Cache backend portability       | ✅ dense-first backend landed (2026-12-23); hybrid parity deferred                         | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense-first)                 |
+| 7 — SaaS operations & compliance    | ✅ implemented — 7.1 through 7.6 landed (2026-12-24)                                 | [Phase 7](#phase-7--saas-operations--compliance)                                    |
+| 8 — Data plane & commercial surface | ✅ implemented — 8.1 through 8.6 landed (2026-12-24)                                         | [Phase 8](#phase-8--data-plane--commercial-surface)                                 |
+| 9 — Cache backend portability       | ✅ dense + hybrid FTS/RRF parity landed (2026-12-24)                                       | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense--hybrid)                 |
 | — Multi-region cache federation     | ⏸ design only, not scheduled (no phase; see Cross-cutting)                                   | [Cross-cutting](#cross-cutting-independent-of-phase)                                |
 
 **Rules:**
@@ -111,13 +111,12 @@ first phase with open or planned work.
 
 ### Phase 7 — SaaS operations & compliance
 
-**Status: 🚧 in progress (opened 2026-11-17; 7.2/7.3/7.4/7.6 landed, 7.1 and
-7.5 open).** What a shared, multi-tenant
+**Status: ✅ implemented (2026-12-24; 7.1 through 7.6 landed).** What a shared, multi-tenant
 deployment needs before an operator will run customer traffic on it. These are
 operational capabilities, not cache features, and they must stay fail-open: no
 new 5xx path may be introduced by metrics, audit, retention, or delivery code.
 
-- [ ] **1. Prometheus metrics + shipped dashboards** — add a scrapeable
+- [x] **1. Prometheus metrics + shipped dashboards** — add a scrapeable
       `/metrics` endpoint (or OTel metrics exporter) covering request rate, error
       rate, latency histograms, cache hit rate by layer, estimated time/cost saved,
       quota rejections, provider errors, circuit-breaker state, and worker queue
@@ -125,6 +124,17 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       alerts (error rate, breaker open, queue lag, budget exhaustion). Acceptance:
       scrape works locally; the chart renders with monitoring enabled; metrics
       initialization failure is logged and never blocks startup.
+      **Implemented 2026-12-24:** `api/app/core/metrics.py` exposes
+      `echogate_http_{requests,errors}_total`,
+      `echogate_http_request_duration_seconds`, cache per-layer
+      requests/hit-rate/time-saved/cost-saved, quota rejections, provider errors,
+      circuit breaker state, and queue depth through `GET /metrics`
+      (`METRICS_ENABLED`); instrumentation is wired into the request middleware,
+      serving cache, quota/bulkhead guards, breaker registry, and gateway logging;
+      init/scrape failures are fail-open. Shipped
+      `deploy/observability/grafana/echo-gate-dashboard.json`, Helm
+      `ServiceMonitor` + `PrometheusRule` templates/values, and alert rules for
+      5xx rate, breaker open, queue backlog, and budget exhaustion.
 - [x] **2. Log/data retention and tenant erasure** — configurable retention for
       `gateway_requests`, `llm_usage`, `shadow_cache_evaluations`, and
       `cache_evaluations`, run by a Celery beat sweep under the system RLS context.
@@ -168,13 +178,22 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
       `e1f2a3b4c5d6`), per-tenant semaphore in `BulkheadManager`, router passes
       tenant id + cap to `acquire()`, permits released on success/failure/fallback/
       shed/cancel, tenant cap sheds with `429` (hardened in `a384be3`).
-- [ ] **5. Webhook delivery hardening** — sign deliveries with HMAC-SHA256
+- [x] **5. Webhook delivery hardening** — sign deliveries with HMAC-SHA256
       (`X-EchoGate-Signature`, delivery id, timestamp), add bounded exponential
       retries with jitter, and persist exhausted deliveries in a dead-letter
       table/queue. Existing "unset URL = dropped before dispatch" and the
       `EVENTS_ENABLED` kill switch stay unchanged. Acceptance: consumers can verify
       signatures; transient failures retry; exhausted deliveries are inspectable;
       no prompt text or credential keys enter the payload.
+      **Implemented 2026-12-24:** `WebhookEventSink` signs the raw body with
+      HMAC-SHA256 (`sha256=<hex>`) when `EVENTS_WEBHOOK_SECRET` is set, sends
+      stable `X-EchoGate-Delivery-Id` + `X-EchoGate-Timestamp`, retries
+      transient failures with bounded exponential backoff + jitter, and writes
+      exhausted/permanent failures to `webhook_dead_letters` (migration
+      `a9b8c7d6e5f4`). Admin inspection at
+      `GET /api/v1/admin/webhook-dead-letters/` (`webhooks:read`). Sanitization
+      strips prompt/response fields and credential keys before delivery and
+      dead-lettering; `EVENTS_ENABLED` remains the kill switch.
 - [x] **6. Idempotency keys** — accept `Idempotency-Key` on completions and
       messages and replay the stored response for the same tenant + key + request
       hash, preventing double billing and duplicate traces on client retries.
@@ -193,18 +212,22 @@ new 5xx path may be introduced by metrics, audit, retention, or delivery code.
 
 ### Phase 8 — Data plane & commercial surface
 
-**Status: 🚧 in progress (opened 2026-11-17; 8.2/8.3 landed, 8.4/8.5/8.6
-partially landed, 8.1 open).** Expands what the gateway sells and
+**Status: ✅ implemented (2026-12-24; 8.1 through 8.6 landed).** Expands what the gateway sells and
 what a SaaS builder can do without standing up a second service. Every item
 reuses the existing auth, quota, metering, RLS, and observability layers.
 
-- [ ] **1. OpenAI-compatible `/v1/embeddings` and Cohere/Jina-compatible
+- [x] **1. OpenAI-compatible `/v1/embeddings` and Cohere/Jina-compatible
       `/v1/rerank`** — serve through `inference-platform/` over HTTP, preserving the
       no-in-process-ML invariant, with standard auth, quota, metering, and trace
       logging. Unlike cache lookups, these are primary capabilities: an inference
       outage returns a structured `503`, not a fail-open fallback. Acceptance:
       OpenAI SDK embeddings and a standard rerank client both work; quota is
       consumed; snapshot contract updated; docs state the failure semantics.
+      **Implemented 2026-12-24:** `api/app/modules/data_plane/` mounts
+      `/v1/embeddings` and `/v1/rerank` plus `/api/v1` aliases; successful calls
+      record quota (provider `inference`), usage, and `EMBEDDINGS`/`RERANK`
+      traces; outage returns OpenAI-shaped `503 inference_unavailable` with
+      `Retry-After`; contract snapshot and docs updated.
 - [x] **2. Per-tenant BYOK provider credentials** — let a tenant store its own
       provider keys (envelope-encrypted at rest with a master key/KMS, tenant-scoped
       lookup before the env fallback, rotation via admin, never logged or emitted in
@@ -245,34 +268,45 @@ reuses the existing auth, quota, metering, RLS, and observability layers.
       enforcement on `/chat/completions` and `/messages` (`403` with the allowed
       set; aliases resolve within the allowed set), and `/v1/models` filtered to the
       tenant's effective set.
-- [ ] **4. Usage attribution metadata** — accept a bounded `metadata` object
+- [x] **4. Usage attribution metadata** — accept a bounded `metadata` object
       (customer id, feature, environment) on requests, persist it on traces and
       usage, and expose group-by aggregation in analytics. It must not affect cache
       keys or be interpreted as identity. Acceptance: dashboard can group spend by
       tag; metadata size is bounded; no free-form prompt text is accepted.
-      **Partially implemented (2026-12-17):** bounded `metadata` (max 16 keys,
-      4 KiB) on `/chat/completions` and `/messages`, persisted with `request_id` /
-      `trace_id` on `gateway_requests` and `llm_usage_logs` (migration
-      `f2a3b4c5d6e7`); traces API filters by `request_id`. Analytics group-by
-      aggregation over metadata remains open.
-- [ ] **5. Keys and tenant management UI** — pages built on the existing admin
+      **Implemented 2026-12-24:** bounded `metadata` (max 16 keys, 4 KiB) on
+      `/chat/completions`, `/messages`, and the data-plane endpoints, persisted
+      with `request_id` / `trace_id` on `gateway_requests` and `llm_usage_logs`
+      (migration `f2a3b4c5d6e7`); analytics dashboard accepts
+      `?group_by=app|agent|workflow|customer_id` and returns
+      `metadata_breakdown` (spend from usage, avg latency from traces,
+      cache-hit rate, unattributed bucket); standalone
+      `GET /api/v1/analytics/group-by`; dashboard UI selector renders spend and
+      latency split per tag.
+- [x] **5. Keys and tenant management UI** — pages built on the existing admin
       API for key create/list/rotate/revoke and per-tenant usage summary. Acceptance:
       plaintext is shown exactly once; scopes are enforced server-side; the UI never
       stores keys in browser storage.
-      **Partially implemented (2026-12-17):** `/admin/keys` console supports key
+      **Implemented 2026-12-24:** `/admin/keys` console supports key
       create/list/rotate/revoke with `X-Admin-Key`, server-enforced scopes, and
-      one-time plaintext display; per-tenant usage summary remains open.
-- [ ] **6. Pricing catalog correctness** — move pricing out of the hardcoded
+      one-time plaintext display (React state only, never localStorage). Added
+      `GET /api/v1/admin/tenants/usage` (`keys:read`) and a per-tenant usage
+      summary panel (requests, spend, tokens, avg latency, cache-hit rate,
+      active/total keys, last activity) with 24h/7d/30d range switching.
+- [x] **6. Pricing catalog correctness** — move pricing out of the hardcoded
       `PRICING_CONFIG` dict into a config/DB-backed catalog with cached read/write
       rates, and mark unpriced models as `cost_known=false` instead of silently
       pricing them at `$0` (several providers currently default to zero). Acceptance:
       analytics shows an "unpriced" bucket; cached-token costs are correct; a model
       can be re-priced without a code change.
-      **Partially implemented (2026-12-17):** pricing now loads from
+      **Implemented 2026-12-24:** pricing loads from
       `api/app/core/pricing_catalog.json` with provider aliases and cached
-      read/write token multipliers; `get_model_price_info` returns `cost_known`,
-      surfaced on `/v1/models`, and `reload_pricing_catalog()` reloads without a
-      code change. An "unpriced" bucket in analytics remains open.
+      read/write token multipliers; `get_model_price_info` returns `cost_known`
+      (surfaced on `/v1/models`), the cost job persists `extra_metadata.cost_known`,
+      and `reload_pricing_catalog()` reloads without a code change. Analytics
+      dashboard now includes an explicit `unpriced` bucket (`requests`,
+      `total_tokens`, per-model rows) plus `kpis.unpriced_requests` /
+      `unpriced_tokens`, model breakdown `cost_known`, and a warning card in the
+      UI instead of silently totaling unpriced usage as $0.
 
 **Explicitly deferred from Phases 6–8:** OpenAI Responses API, Batch API,
 audio/image generation, and an in-repo MCP endpoint (the external MCP server
@@ -283,9 +317,9 @@ mode, the PII scrubber, and soft-steering guardrails landed under Phase 5
 
 ---
 
-### Phase 9 — Cache backend portability (pgvector, dense-first)
+### Phase 9 — Cache backend portability (pgvector, dense + hybrid)
 
-**Status: ✅ Phase 1 implemented (2026-12-23); hybrid parity deferred.** Optional
+**Status: ✅ implemented (2026-12-24; Phase 1 dense backend + 9.3 hybrid FTS/RRF parity).** Optional
 cache backend for self-hosters who do not want to run a separate vector database.
 Qdrant remains the default and reference; pgvector is opt-in. See
 `docs/adr/0004-pgvector-cache-backend.md`.
@@ -301,9 +335,15 @@ Qdrant remains the default and reference; pgvector is opt-in. See
       path (`>= 0.98` cosine gate), dense semantic search feeding the reranker,
       record-hit, and value-aware eviction/retention. Acceptance: exact + dense cache
       hits work end-to-end; fail-open preserved; contract tests pass on both backends.
-- [ ] **3. Hybrid parity (deferred)** — sparse retrieval via Postgres FTS or
+- [x] **3. Hybrid parity (optional for beta)** — sparse retrieval via Postgres FTS or
       ParadeDB, with a versioned sparse tokenizer contract and per-backend calibrated
-      thresholds. Not in scope for the first slice; documented as unavailable otherwise.
+      thresholds. **Implemented 2026-12-24:** Postgres FTS (`simple` config,
+      `sparse_document tsvector`, GIN index, migration `b1c2d3e4f5a6`) with
+      versioned contract `pg-fts-simple-v1`; `query_points_rrf` fuses dense and
+      `ts_rank_cd` lexical branches via RRF (`PGVECTOR_RRF_K`, default `60`) and
+      uses calibrated `PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE` (default `0.016`);
+      `PGVECTOR_HYBRID_ENABLED=false` restores dense-only fallback. Qdrant
+      remains the default/reference for exact BM25+RRF.
 - [x] **4. Docs & support** _(2026-12-23)_ — `docs/limitations.md`, architecture map,
       `docs/capability-evidence.json`, and `/deps`/health naming updated; admin
       endpoints either backend-neutral or backend-gated.

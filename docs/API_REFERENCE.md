@@ -109,6 +109,7 @@ official SDKs raise typed errors; gateway-native routes keep FastAPI's
 | Surface                                      | Error body                                                    |
 | -------------------------------------------- | ------------------------------------------------------------- |
 | `POST /api/v1/chat/completions`              | `{"error": {"message", "type", "param"?, "code"?}}` (OpenAI)  |
+| `POST /v1/embeddings`, `POST /v1/rerank` (and `/api/v1` aliases) | Same OpenAI-shaped error envelope (including structured `503 inference_unavailable`) |
 | `POST /api/v1/messages`, `POST /v1/messages` | `{"type": "error", "error": {"type", "message"}}` (Anthropic) |
 | Everything else                              | `{"detail": ...}`                                             |
 
@@ -149,6 +150,28 @@ schemas and full parameter lists live in `/docs`.
 | `GET`  | `/v1/models`               | Model list in the envelope selected by `anthropic-version`.                                  |
 | `GET`  | `/api/v1/models`           | Same list. `?include_unavailable=true` with an admin key shows disabled/unconfigured models. |
 
+### Data plane (embeddings and rerank)
+
+Both surfaces use the same optional-key auth, RPM/TPM quota buckets (provider
+`inference`), usage log, and gateway trace as chat. They call
+`inference-platform/` over HTTP; because they are primary capabilities, an
+inference outage returns a structured OpenAI-shaped `503` with
+`error_code: "inference_unavailable"` and `Retry-After` instead of failing open.
+
+| Method | Path                    | Notes                                                                                      |
+| ------ | ----------------------- | ------------------------------------------------------------------------------------------ |
+| `POST` | `/v1/embeddings`        | OpenAI-compatible embeddings (`model`, `input`, `dimensions`, `encoding_format`, `user`).  |
+| `POST` | `/api/v1/embeddings`    | Same, under the gateway's documented API prefix.                                           |
+| `POST` | `/v1/rerank`            | Cohere/Jina-compatible rerank (`query`, `documents` or `texts`, `top_n`, `return_documents`). |
+| `POST` | `/api/v1/rerank`        | Same, under the gateway's documented API prefix.                                           |
+
+OpenAI SDK example: `OpenAI(base_url="http://localhost:8000/v1", api_key="<key>")`
+then `client.embeddings.create(model="text-embedding-3-small", input=[...])`.
+Known OpenAI/Cohere/Jina model aliases route to the configured embed/rerank role;
+a custom model id is forwarded to the engine. Responses include the served
+`model` and usage; rerank results expose `relevance_score`, `score`, and
+`score_raw`, with optional `document.text` when `return_documents=true`.
+
 ### Stateful conversations
 
 | Method   | Path                                           | Notes                                                     |
@@ -172,9 +195,13 @@ schemas and full parameter lists live in `/docs`.
 | `GET`  | `/health/deps`, `/api/v1/health/deps`     | Non-gating dependency roll-up (Postgres, Redis, Qdrant, Celery). Always `200`; read `status`. |
 | `GET`  | `/health/worker`, `/api/v1/health/worker` | Celery worker readiness.                                                                      |
 | `GET`  | `/health/celery`, `/api/v1/health/celery` | Celery worker and broker readiness alias.                                                     |
+| `GET`  | `/metrics`                                 | Prometheus text exposition (request/error/latency, cache by layer, time/cost saved, quota rejections, provider errors, breaker state, queue depth). Not in OpenAPI. Disabled with `METRICS_ENABLED=false` (404); metric failures are fail-open. |
 
 Redis and Qdrant are degradable, so a cache blip must not evict every replica
 from the load balancer: they are reported on `/health/deps`, never on `/ready`.
+Every `GET` route (including `/`, health probes, and `/metrics`) also answers
+`HEAD` with the same status and headers (including `Content-Length`) and an
+empty body, so uptime monitors do not receive `405`.
 
 ### Traces, analytics, shadow cache
 
@@ -191,10 +218,22 @@ they take an explicit `?tenant_id=` with an admin key.
 | `POST` | `/api/v1/gateway-requests/`, `PUT` `/{log_id}`, `DELETE` `/{log_id}` | Operator-only: admin key with `gateway:write`.                         |
 | `GET`  | `/api/v1/gateway-requests/pending-evaluations`                       | Rows awaiting judge evaluation. Admin key with `gateway:read`.         |
 | `POST` | `/api/v1/gateway-requests/evaluate`                                  | Queue evaluation for pending rows. Admin key with `gateway:write`.     |
-| `GET`  | `/api/v1/analytics/dashboard`                                        | KPIs, cache performance, model breakdown, latency, prompt attribution. |
+| `GET`  | `/api/v1/analytics/dashboard`                                        | KPIs, cache performance, model breakdown (with `cost_known`), latency, prompt attribution, metadata spend/latency split (`?group_by=...`), and an explicit `unpriced` bucket for `cost_known=false` usage. |
+| `GET`  | `/api/v1/analytics/group-by`                                         | Standalone metadata group-by (`group_by`, `time_range`/`start_time`/`end_time`); returns requests, cost, tokens, avg latency, and cache-hit rate per tag value. |
 | `GET`  | `/api/v1/analytics/latency`                                          | Latency percentiles.                                                   |
 | `GET`  | `/api/v1/shadow-cache/summary`                                       | Would-be hit rate, equivalence, projected savings, readiness verdict.  |
 | `GET`  | `/api/v1/shadow-cache/evaluations`                                   | Per-evaluation drill-down.                                             |
+
+Metadata group-by accepts only the bounded attribution tags `app`, `agent`,
+`workflow`, and `customer_id`. Spend comes from `llm_usage_logs.metadata` and
+latency from `gateway_requests.metadata`; rows without the tag are reported in
+an `Unattributed` bucket (`value: null`) so the split still sums to the window.
+Requests whose provider/model has no catalog price (`cost_known=false`, including
+rows whose persisted `extra_metadata.cost_known` is false) are surfaced in the
+`unpriced` bucket (`requests`, `total_tokens`, and per-model rows) and in
+`kpis.unpriced_requests` / `kpis.unpriced_tokens` instead of silently counting
+as known $0 spend. Explicitly free models (e.g. `ollama` or `:free` OpenRouter
+entries) are known-priced at $0 and are not unpriced.
 
 ### Usage and diagnostics
 
@@ -218,6 +257,7 @@ they take an explicit `?tenant_id=` with an admin key.
 | `GET`/`POST`           | `/api/v1/admin/api-keys/`                  | List / create keys.                                                                                                                                                                                           |
 | `DELETE`               | `/api/v1/admin/api-keys/{key_id}`          | Revoke.                                                                                                                                                                                                       |
 | `POST`                 | `/api/v1/admin/api-keys/{key_id}/rotate`   | Replace with a grace-period expiry on the old key.                                                                                                                                                            |
+| `GET`                  | `/api/v1/admin/tenants/usage`              | Per-tenant requests, spend, tokens, avg latency, cache-hit rate, and active/total key counts (`keys:read` scope); optional `time_range`/`start_time`/`end_time`/`tenant_id`. Never includes key material. |
 | `GET`/`POST`           | `/api/v1/admin/llm-quota/`                 | List / create quota rules.                                                                                                                                                                                    |
 | `GET`/`PATCH`/`DELETE` | `/api/v1/admin/llm-quota/{rule_id}`        | Read / update / delete a rule.                                                                                                                                                                                |
 | `GET`                  | `/api/v1/admin/llm-quota/effective`        | Resolved limits for a caller.                                                                                                                                                                                 |
@@ -227,6 +267,8 @@ they take an explicit `?tenant_id=` with an admin key.
 | `DELETE`               | `/api/v1/admin/cache/entry/{point_id}`     | Evict one entry across Qdrant + Redis.                                                                                                                                                                        |
 | `POST`                 | `/api/v1/admin/cache/evict`                | Filtered bulk eviction, dry-run by default, capped at 1000 per call.                                                                                                                                          |
 | `GET`                  | `/api/v1/admin/audit-log/`                 | Append-only audit trail of privileged actions (`audit:read` scope); filters by actor, action, target, request id, and time range. Every successful mutating admin request writes exactly one row (fail-open). |
+| `GET`                  | `/api/v1/admin/webhook-dead-letters/`      | Inspect exhausted webhook deliveries newest-first (`webhooks:read` scope); filters by `event_type`, `delivery_id`, and time range. Rows store the sanitized event and last error, never prompt/key material. |
+| `GET`                  | `/api/v1/admin/webhook-dead-letters/{dead_letter_id}` | Fetch one dead-lettered delivery by id (`webhooks:read`).                                                                                       |
 | `POST`                 | `/api/v1/admin/retention/sweep`            | Run DB retention sweep now (also runs via Celery beat). Dry-run by default; `retention:write`.                                                                                                                |
 | `POST`                 | `/api/v1/admin/tenants/{tenant_id}/export` | Export tenant-scoped DB rows (RLS-scoped). `retention:read`.                                                                                                                                                  |
 | `POST`                 | `/api/v1/admin/tenants/{tenant_id}/erase`  | Erase tenant DB rows + Qdrant/Redis cache entries. Dry-run by default; real erase requires `confirm=true`; `retention:write`.                                                                                 |
@@ -270,7 +312,8 @@ poetry run python -m app.scripts.create_admin_key create \
 - The plaintext (`ega_...`) is shown once; only a hash is stored.
 - Scopes are enforced per route (`cache:read`, `cache:write`, `gateway:read`,
   `gateway:write`, `usage:write`, `quota:*`, `keys:*`, `policy:*`, `audit:read`,
-  `retention:read`, `retention:write`, `byok:admin`, `admin:*`).
+  `retention:read`, `retention:write`, `byok:admin`, `webhooks:read`,
+  `webhooks:write`, `admin:*`).
 - `admin:*` grants every scope; a narrower key must carry the route's scope.
 - An expired or revoked key is a `401`; an unscoped key is a `403`.
 

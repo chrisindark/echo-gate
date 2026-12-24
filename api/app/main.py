@@ -4,10 +4,11 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 
+from app.core import metrics as metrics_core
 from app.core.anonymous_telemetry import schedule_anonymous_telemetry
 from app.core.config import config
 from app.core.constants import EchoGateHeaders
@@ -31,6 +32,9 @@ except Exception:
     analytics_router = None
 from app.modules.admin.admin_audit_controller import api_v1_router as admin_audit_router
 from app.modules.admin.admin_audit_middleware import AdminAuditMiddleware
+from app.modules.admin.tenant_usage_controller import (
+    api_v1_router as tenant_usage_router,
+)
 from app.modules.anthropic.anthropic_controller import anthropic_router
 from app.modules.api_keys.api_keys_controller import api_v1_router as api_keys_router
 from app.modules.api_keys.user_api_keys_controller import user_api_v1_router
@@ -39,6 +43,9 @@ from app.modules.chat.chat_controller import (
 )
 from app.modules.chat.chat_controller import (
     cache_admin_router as chat_cache_admin_router,
+)
+from app.modules.data_plane.data_plane_controller import (
+    data_plane_router,
 )
 from app.modules.provider_credentials.provider_credentials_controller import (
     admin_api_v1_router as admin_provider_credentials_router,
@@ -49,6 +56,9 @@ from app.modules.provider_credentials.provider_credentials_controller import (
 from app.modules.retention.retention_controller import api_v1_router as retention_router
 from app.modules.tenant_policy.tenant_model_allowlist_controller import (
     api_v1_router as tenant_models_router,
+)
+from app.modules.webhooks.webhook_dead_letter_controller import (
+    api_v1_router as webhook_dead_letter_router,
 )
 
 try:
@@ -127,6 +137,15 @@ async def lifespan(app: FastAPI):
     config.load()
     reload_db_engine()
     init_telemetry()
+    # Metrics are fail-open observability: initialization failures are logged
+    # and never block startup or serving.
+    try:
+        metrics_core.init_metrics()
+    except Exception:
+        logger.warning(
+            "Metrics initialization failed; continuing without metrics",
+            exc_info=True,
+        )
     # Opt-in anonymous usage ping (config.TELEMETRY_ENABLED, default off).
     # Fail-open: scheduling never blocks startup or serving.
     telemetry_task = schedule_anonymous_telemetry()
@@ -209,6 +228,22 @@ app.add_middleware(AdminAuditMiddleware)
 app.add_middleware(CorrelationIdMiddleware)
 
 
+@app.get("/metrics", include_in_schema=False)
+async def prometheus_metrics():
+    """Prometheus scrape endpoint. Fail-open: never 5xx on metrics errors."""
+    if not getattr(config, "METRICS_ENABLED", True):
+        raise HTTPException(status_code=404, detail="Metrics disabled")
+    try:
+        metrics_core.refresh_circuit_breaker_metrics()
+        await metrics_core.refresh_queue_depth()
+    except Exception:
+        logger.debug("Metrics refresh failed (ignored)", exc_info=True)
+    return Response(
+        content=metrics_core.render_metrics(),
+        media_type=metrics_core.metrics_content_type(),
+    )
+
+
 @app.get("/", response_model=BaseAPIResponse[dict])
 def root():
     return BaseAPIResponse.success_response(
@@ -234,6 +269,7 @@ _include("health", health_router)
 _include("chat", chat_router)
 _include("cache_admin", chat_cache_admin_router)
 _include("anthropic", anthropic_router)
+_include("data_plane", data_plane_router)
 _include("models", models_router)
 _include("conversations", conversation_router)
 _include("cache_admin", qdrant_router)
@@ -249,7 +285,9 @@ _include("quota", llm_quota_router)
 _include("tenant_policies", tenant_policy_router)
 _include("cache_admin", cache_admin_router)
 _include("admin", admin_audit_router)
+_include("admin", tenant_usage_router)
 _include("admin", retention_router)
+_include("admin", webhook_dead_letter_router)
 _include("admin", tenant_models_router)
 _include("admin", admin_provider_credentials_router)
 

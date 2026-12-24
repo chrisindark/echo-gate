@@ -82,6 +82,10 @@ __DB_OWNER_PASSWORD__ in the URLs are substituted by the init flow below.
   value: {{ .Values.config.useQdrantSemanticMatching | quote }}
 - name: TELEMETRY_ENABLED
   value: {{ .Values.config.telemetryEnabled | quote }}
+- name: METRICS_ENABLED
+  value: {{ .Values.config.metricsEnabled | default "true" | quote }}
+- name: METRICS_QUEUE_DEPTH_ENABLED
+  value: {{ .Values.config.metricsQueueDepthEnabled | default "true" | quote }}
 {{- if .Values.config.telemetryEndpoint }}
 - name: TELEMETRY_ENDPOINT
   value: {{ .Values.config.telemetryEndpoint | quote }}

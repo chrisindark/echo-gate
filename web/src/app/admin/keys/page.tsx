@@ -11,7 +11,9 @@ import {
   TextField,
 } from '@radix-ui/themes';
 import {
+  Activity,
   AlertCircle,
+  BarChart3,
   Check,
   Clock,
   Copy,
@@ -54,6 +56,32 @@ interface ApiKeyCreateForm {
   user_id: string;
 }
 
+type UsageRange = '1d' | '7d' | '30d';
+
+const USAGE_RANGES: Array<{ value: UsageRange; label: string }> = [
+  { value: '1d', label: '24h' },
+  { value: '7d', label: '7d' },
+  { value: '30d', label: '30d' },
+];
+
+interface TenantUsageSummaryItem {
+  tenant_id: string;
+  requests: number;
+  total_cost: number;
+  total_tokens: number;
+  avg_latency_ms: number;
+  cache_hits: number;
+  cache_hit_rate: number;
+  active_keys: number;
+  total_keys: number;
+  last_request_at: string | null;
+}
+
+interface TenantUsageSummaryResponse {
+  time_range: string | null;
+  tenants: TenantUsageSummaryItem[];
+}
+
 const EMPTY_FORM: ApiKeyCreateForm = {
   name: '',
   tenant_id: '',
@@ -68,6 +96,13 @@ export default function AdminApiKeysPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Per-tenant usage summary
+  const [usageRange, setUsageRange] = useState<UsageRange>('7d');
+  const [usageSummary, setUsageSummary] =
+    useState<TenantUsageSummaryResponse | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
 
   // Create form
   const [formOpen, setFormOpen] = useState(false);
@@ -99,9 +134,7 @@ export default function AdminApiKeysPage() {
         });
         if (!res.ok) {
           const text = await res.text();
-          throw new Error(
-            text || `Failed to load API keys (${res.status})`
-          );
+          throw new Error(text || `Failed to load API keys (${res.status})`);
         }
         const result = await res.json();
         const payload: ApiKeyListResponse = result.response ?? result;
@@ -124,6 +157,46 @@ export default function AdminApiKeysPage() {
       ignore = true;
     };
   }, [adminKey, headers, refreshKey]);
+
+  useEffect(() => {
+    if (!adminKey) {
+      return;
+    }
+    let ignore = false;
+    const loadUsage = async () => {
+      setUsageLoading(true);
+      try {
+        const res = await fetch(
+          `${API_ROOT}/api/v1/admin/tenants/usage?time_range=${usageRange}`,
+          { headers: headers() }
+        );
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(
+            text || `Failed to load tenant usage (${res.status})`
+          );
+        }
+        const result = await res.json();
+        const payload: TenantUsageSummaryResponse = result.response ?? result;
+        if (!ignore) {
+          setUsageSummary(payload);
+          setUsageError(null);
+        }
+      } catch (e) {
+        if (!ignore) {
+          setUsageError(
+            e instanceof Error ? e.message : 'An unknown error occurred'
+          );
+        }
+      } finally {
+        if (!ignore) setUsageLoading(false);
+      }
+    };
+    loadUsage();
+    return () => {
+      ignore = true;
+    };
+  }, [adminKey, headers, usageRange, refreshKey]);
 
   const refresh = () => {
     setNotice(null);
@@ -221,7 +294,9 @@ export default function AdminApiKeysPage() {
       const created: ApiKeyCreatedPayload = payload;
 
       closeForm();
-      setNotice('API key created. Copy the plaintext below — it is shown once.');
+      setNotice(
+        'API key created. Copy the plaintext below — it is shown once.'
+      );
       setRevealedKey({ keyId: created.id, plaintext: created.api_key });
       setRefreshKey((k) => k + 1);
     } catch (err) {
@@ -319,7 +394,12 @@ export default function AdminApiKeysPage() {
                 />
                 Refresh
               </Button>
-              <Button color="blue" variant="solid" size="2" onClick={openCreate}>
+              <Button
+                color="blue"
+                variant="solid"
+                size="2"
+                onClick={openCreate}
+              >
                 <Plus className="w-4 h-4" /> New Key
               </Button>
             </div>
@@ -420,7 +500,12 @@ export default function AdminApiKeysPage() {
                 >
                   Cancel
                 </Button>
-                <Button type="submit" color="blue" variant="solid" disabled={saving}>
+                <Button
+                  type="submit"
+                  color="blue"
+                  variant="solid"
+                  disabled={saving}
+                >
                   {saving ? 'Creating...' : 'Create Key'}
                 </Button>
               </div>
@@ -437,7 +522,10 @@ export default function AdminApiKeysPage() {
 
         {/* Revealed plaintext card */}
         {revealedKey && (
-          <Card size="2" className="space-y-3 border-warning-surface bg-warning-surface/20">
+          <Card
+            size="2"
+            className="space-y-3 border-warning-surface bg-warning-surface/20"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <Heading size="3">Key Plaintext (shown once)</Heading>
@@ -475,6 +563,148 @@ export default function AdminApiKeysPage() {
             </Text>
           </Card>
         )}
+
+        {/* Per-tenant usage summary */}
+        <Card size="2" className="p-0 overflow-hidden border-border/80">
+          <div className="p-4 border-b border-border/60 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div>
+              <Heading size="3" className="flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-primary" />
+                Per-Tenant Usage Summary
+              </Heading>
+              <Text size="1" color="gray" as="p" mt="1">
+                Requests, spend, tokens, latency, cache efficiency, and key
+                health per tenant. Key material is never included.
+              </Text>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1 p-1 bg-muted/60 border border-border/60 rounded-xl">
+                {USAGE_RANGES.map((range) => {
+                  const isActive = usageRange === range.value;
+                  return (
+                    <button
+                      key={range.value}
+                      type="button"
+                      onClick={() => setUsageRange(range.value)}
+                      disabled={usageLoading}
+                      className={cn(
+                        'px-2.5 py-1 text-xs font-medium rounded-lg transition-all whitespace-nowrap',
+                        isActive
+                          ? 'bg-background text-foreground shadow-sm font-semibold border border-border/80'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-background/40',
+                        usageLoading && 'opacity-60 cursor-not-allowed'
+                      )}
+                    >
+                      {range.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {usageLoading && (
+                <Clock className="w-4 h-4 animate-spin text-muted-foreground" />
+              )}
+            </div>
+          </div>
+
+          {usageError && !usageSummary ? (
+            <div className="p-6 text-center space-y-2">
+              <div className="text-sm font-medium text-danger">
+                Failed to load tenant usage
+              </div>
+              <div className="text-xs text-danger">{usageError}</div>
+              <button
+                onClick={refresh}
+                className="mt-2 px-3 py-1 bg-primary text-primary-foreground text-xs rounded-md"
+              >
+                Retry
+              </button>
+            </div>
+          ) : !usageSummary || usageSummary.tenants.length === 0 ? (
+            <div className="py-12 flex flex-col items-center justify-center text-muted-foreground space-y-2 px-4">
+              <Activity className="w-7 h-7 opacity-40" />
+              <div className="font-semibold text-foreground text-sm">
+                No tenant usage yet
+              </div>
+              <div className="text-xs text-muted-foreground max-w-sm text-center">
+                Create a key for a tenant and send traffic in this window; its
+                spend, latency, and key health will appear here.
+              </div>
+              {usageError && (
+                <div className="text-xs text-danger">{usageError}</div>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border/60 bg-muted/30 text-muted-foreground uppercase tracking-wider font-semibold text-[10px]">
+                    <th className="py-3 px-4">Tenant</th>
+                    <th className="py-3 px-4 text-right">Requests</th>
+                    <th className="py-3 px-4 text-right">Tokens</th>
+                    <th className="py-3 px-4 text-right">Spend</th>
+                    <th className="py-3 px-4 text-right">Avg Latency</th>
+                    <th className="py-3 px-4 text-right">Cache Hit</th>
+                    <th className="py-3 px-4 text-right">Keys</th>
+                    <th className="py-3 px-4">Last Activity</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40">
+                  {usageSummary.tenants.map((tenant) => (
+                    <tr
+                      key={tenant.tenant_id}
+                      className="hover:bg-muted/40 transition-colors"
+                    >
+                      <td className="py-3.5 px-4 font-mono text-[11px] font-semibold text-foreground">
+                        {tenant.tenant_id}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-[11px]">
+                        {tenant.requests.toLocaleString()}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-[11px] text-muted-foreground">
+                        {tenant.total_tokens.toLocaleString()}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-[11px] font-semibold">
+                        ${tenant.total_cost.toFixed(4)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-[11px]">
+                        {tenant.avg_latency_ms > 0
+                          ? `${tenant.avg_latency_ms.toFixed(1)} ms`
+                          : '—'}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-[11px]">
+                        {tenant.requests > 0
+                          ? `${tenant.cache_hit_rate.toFixed(1)}%`
+                          : '—'}
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <Badge
+                          color={tenant.active_keys > 0 ? 'green' : 'gray'}
+                          variant="soft"
+                          size="1"
+                        >
+                          {tenant.active_keys}/{tenant.total_keys} active
+                        </Badge>
+                      </td>
+                      <td className="py-3.5 px-4 text-muted-foreground font-mono text-[10px] whitespace-nowrap">
+                        {tenant.last_request_at
+                          ? new Date(tenant.last_request_at).toLocaleString(
+                              [],
+                              {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              }
+                            )
+                          : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
 
         {/* Keys table */}
         <Card size="2" className="p-0 overflow-hidden border-border/80">

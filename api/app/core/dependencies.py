@@ -298,11 +298,10 @@ class DependencyContainer:
     def get_llm_quota_service(cls) -> LlmQuotaService:
         if cls._llm_quota_service is None:
             if cls._redis_service is None:
-                raise RuntimeError(
-                    "DependencyContainer.initialize() must run before "
-                    "get_llm_quota_service() so the Redis-backed quota service can "
-                    "bind to the container's Redis connection."
-                )
+                # Tests and lightweight overlays may resolve the dependency
+                # without running lifespan startup. RedisService itself fails
+                # open when Redis is unreachable, so a lazy default is safe.
+                cls._redis_service = RedisService()
             cls._llm_quota_service = LlmQuotaService(
                 redis_service=cls._redis_service, session_factory=SessionLocal
             )
@@ -450,6 +449,10 @@ def get_llm_usage_service() -> LlmUsageService:
 
 def get_llm_quota_service() -> LlmQuotaService:
     return DependencyContainer.get_llm_quota_service()
+
+
+def get_inference_client() -> InferenceClient:
+    return DependencyContainer.get_inference_client()
 
 
 def get_llm_quota_rule_service() -> LlmQuotaRuleService:

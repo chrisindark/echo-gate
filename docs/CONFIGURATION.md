@@ -44,7 +44,7 @@ Anything not set falls back to the default in `config.py`.
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `disabled` | No cache reads, no cache writes. Every request hits the provider.                                                                                                                                  |
 | `shadow`   | Requests hit the provider; a background task replays the full pipeline, logs what _would_ have happened to `shadow_cache_evaluations`, and still writes embeddings + responses to warm the corpus. |
-| `active`   | Normal serving path: Redis exact → vector-cache exact → semantic (`CACHE_BACKEND=qdrant` default, `pgvector` dense-only alternative), per the `USE_*` flags, with background cache writes. |
+| `active`   | Normal serving path: Redis exact → vector-cache exact → semantic (`CACHE_BACKEND=qdrant` default or `pgvector` with dense+Postgres-FTS hybrid RRF), per the `USE_*` flags, with background cache writes. |
 
 Resolution rules (`api/app/core/config.py`):
 
@@ -73,7 +73,7 @@ generated [`ENV_VARS.md`](ENV_VARS.md) or the annotated `api/app/.env.example`.
 | `DATABASE_URL_READ`                                              | Read connection; defaults to `DATABASE_URL`.                                                                                 |
 | `MIGRATION_DATABASE_URL`                                         | Owner credentials, read **only by Alembic**, never by the app.                                                               |
 | `DB_APP_ROLE` / `DB_APP_PASSWORD`                                | Role the baseline migration provisions.                                                                                      |
-| `CACHE_BACKEND`                                                  | `qdrant` (default, reference) or `pgvector` (opt-in, dense-first; shares Postgres and needs the `vector` extension).         |
+| `CACHE_BACKEND`                                                  | `qdrant` (default, reference) or `pgvector` (opt-in; shares Postgres and needs the `vector` extension; dense + FTS hybrid RRF). |
 | `REDIS_URL`, `QDRANT_URL`, `QDRANT_API_KEY`                      | Redis and Qdrant cache backends (Qdrant when `CACHE_BACKEND=qdrant`).                                                       |
 | `QDRANT_COLLECTION_NAME`                                         | Default `embeddings_multivector`. Point at a migrated collection (`..._v2`) and restart to complete an embedding-model swap. |
 | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`                     | Default Redis DB 1.                                                                                                          |
@@ -174,8 +174,11 @@ provider call.
 | `QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD` | `0.33`     | Minimum RRF score to be reranked (Qdrant hybrid).                          |
 | `QDRANT_SEARCH_LIMIT`                 | `10`       | Candidate pool for the RRF query.                                          |
 | `PGVECTOR_DENSE_SEARCH_HIGH_THRESHOLD`| `0.98`     | pgvector equivalent of the dense fast-path cosine gate.                    |
-| `PGVECTOR_SEMANTIC_MIN_SCORE`         | `0.33`     | pgvector dense-only candidate floor feeding the reranker.                  |
-| `PGVECTOR_SEARCH_LIMIT`               | `10`       | pgvector dense candidate pool for semantic search.                         |
+| `PGVECTOR_SEMANTIC_MIN_SCORE`         | `0.33`     | pgvector dense-only candidate floor (used when hybrid is disabled).        |
+| `PGVECTOR_HYBRID_ENABLED`             | `true`     | Enable Postgres-FTS lexical branches + RRF fusion on pgvector.             |
+| `PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE`  | `0.016`    | Calibrated RRF candidate floor feeding the reranker (0.016 ≈ one top-rank branch at k=60). |
+| `PGVECTOR_RRF_K`                      | `60`       | Reciprocal-rank fusion constant for pgvector dense+sparse branches.       |
+| `PGVECTOR_SEARCH_LIMIT`               | `10`       | pgvector candidate pool per branch for semantic search.                    |
 | `PGVECTOR_HNSW_M`, `PGVECTOR_HNSW_EF_CONSTRUCTION` | `16`, `64` | HNSW index parameters read by the migration.                  |
 | `CACHE_CONFIDENCE_THRESHOLDS`         | per intent | JSON map of intent → `{high, moderate}` acceptance thresholds (0.85–0.98). |
 | `INTENT_TTL_SECONDS`                  | per intent | JSON map of intent → TTL seconds.                                          |
@@ -187,8 +190,13 @@ same `USE_QDRANT_*` layer flags or their `USE_PGVECTOR_*` equivalents). Run
 Alembic as the owner/superuser so migration `f3b4c5d6e7f8` can
 `CREATE EXTENSION vector` and create the `llm_cache_vectors` table; use a
 pgvector-enabled Postgres image (the bundled compose files use
-`pgvector/pgvector:pg17`). Phase 1 is dense-first: there is no sparse BM25/RRF,
-and the same `PYTHON_ENV`/`CACHE_MODE`/retention knobs apply. See
+`pgvector/pgvector:pg17`). Phase 9.3 adds hybrid parity: migration
+`b1c2d3e4f5a6` adds `sparse_document tsvector` with a GIN index and the
+versioned tokenizer contract `pg-fts-simple-v1` (Postgres `simple` config).
+`query_points_rrf` fuses dense cosine branches with Postgres FTS
+`ts_rank_cd` branches via RRF (`PGVECTOR_RRF_K`, default `60`); the candidate
+floor is `PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE`, not the dense cosine threshold.
+The same `PYTHON_ENV`/`CACHE_MODE`/retention knobs apply. See
 [`limitations.md`](limitations.md).
 
 **pgvector backend (opt-in).** Set `CACHE_BACKEND=pgvector` (and enable the
@@ -196,8 +204,13 @@ same `USE_QDRANT_*` layer flags or their `USE_PGVECTOR_*` equivalents). Run
 Alembic as the owner/superuser so migration `f3b4c5d6e7f8` can
 `CREATE EXTENSION vector` and create the `llm_cache_vectors` table; use a
 pgvector-enabled Postgres image (the bundled compose files use
-`pgvector/pgvector:pg17`). Phase 1 is dense-first: there is no sparse BM25/RRF,
-and the same `PYTHON_ENV`/`CACHE_MODE`/retention knobs apply. See
+`pgvector/pgvector:pg17`). Phase 9.3 adds hybrid parity: migration
+`b1c2d3e4f5a6` adds `sparse_document tsvector` with a GIN index and the
+versioned tokenizer contract `pg-fts-simple-v1` (Postgres `simple` config).
+`query_points_rrf` fuses dense cosine branches with Postgres FTS
+`ts_rank_cd` branches via RRF (`PGVECTOR_RRF_K`, default `60`); the candidate
+floor is `PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE`, not the dense cosine threshold.
+The same `PYTHON_ENV`/`CACHE_MODE`/retention knobs apply. See
 [`limitations.md`](limitations.md).
 
 ### Zero-retention, PII scrubbing, and guardrails
@@ -245,16 +258,32 @@ role drops out of the startup check.
 | Variable                                                                                      | Default | Why it matters                                                                                                                    |
 | --------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `OTEL_ENABLED`                                                                                | `true`  | Instrumentation on; with `OTEL_EXPORTER_OTLP_ENDPOINT` unset it is a zero-overhead NoOp.                                          |
+| `METRICS_ENABLED`                                                                             | `true`  | Mount Prometheus `GET /metrics` and enable metric recording. Initialization/render failures are logged and fail-open.              |
+| `METRICS_QUEUE_DEPTH_ENABLED`                                                                 | `true`  | Allow the scrape path to probe `CELERY_BROKER_URL` Redis lists for `echogate_queue_depth{queue="celery"}` (0.5s timeout, fail-open). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`                                                                 | empty   | Set to export spans (Langfuse, Datadog, Jaeger).                                                                                  |
 | `TELEMETRY_ENABLED`                                                                           | `false` | Opt-in anonymous ping (version, generated instance id, deployment mode). Fail-open; never sends prompts, responses, keys, or IPs. |
 | `EVENTS_ENABLED`                                                                              | `true`  | Kill switch for the webhook bus.                                                                                                  |
 | `EVENTS_WEBHOOK_CACHE_MISS`, `..._QUOTA_EXCEEDED`, `..._PROVIDER_FAILURE`, `..._AUDIT_FAILED` | unset   | Per-event delivery URL. **No URL means the event is dropped before any dispatch work.**                                           |
+| `EVENTS_WEBHOOK_SECRET`                                                                       | `""`    | HMAC-SHA256 secret. When set, deliveries carry `X-EchoGate-Signature: sha256=<hex>` over the raw body; unset leaves deliveries unsigned. |
+| `EVENTS_WEBHOOK_MAX_ATTEMPTS`                                                                 | `4`     | Attempt budget per delivery (1–20), including the initial POST.                                                                   |
+| `EVENTS_WEBHOOK_BACKOFF_BASE_SECONDS` / `..._BACKOFF_MAX_SECONDS`                             | `1` / `60` | Bounded exponential retry delay (`base * 2^n`, capped) with jitter.                                                             |
+| `EVENTS_WEBHOOK_JITTER_RATIO`                                                                 | `0.5`   | Fraction of the delay randomized: actual wait is uniform in `[raw * (1 - ratio), raw]`.                                           |
+| `EVENTS_WEBHOOK_TIMEOUT_SECONDS`                                                              | `5`     | Per-attempt HTTP timeout.                                                                                                         |
 
-Event delivery is `POST {"type", "ts", "payload"}` with a 3-second timeout, through
-Celery when the broker is online and a task/daemon thread otherwise. Payloads carry
-operational metadata only — never prompt or response text — and credential-shaped
-keys are stripped recursively. A cloud overlay replaces the sink with
-`app.core.events.set_event_sink()`; see `docs/EXTENSION_SEAMS.md`.
+Event delivery is `POST {"type", "ts", "payload"}` through Celery when the broker is
+online and a task/daemon thread otherwise. Deliveries include
+`X-EchoGate-Delivery-Id` (stable across retries), `X-EchoGate-Timestamp` (Unix
+seconds), and, when `EVENTS_WEBHOOK_SECRET` is set, `X-EchoGate-Signature`. Consumers
+verify with `HMAC-SHA256(secret, raw_body)` (`app.core.events.verify_signature` also
+supports a max-age replay check against the timestamp). Transient failures (HTTP
+408/425/429/5xx and transport errors) retry with bounded exponential backoff + jitter;
+other 4xx failures dead-letter immediately. Exhausted deliveries are stored in
+`webhook_dead_letters` and inspectable at `GET /api/v1/admin/webhook-dead-letters/`
+(`webhooks:read`). Payloads carry operational metadata only — never prompt or
+response text — and credential-shaped keys are stripped recursively before delivery
+and before dead-lettering. The `EVENTS_ENABLED` kill switch still drops everything.
+A cloud overlay replaces the sink with `app.core.events.set_event_sink()`; see
+`docs/EXTENSION_SEAMS.md`.
 
 ## Templated but not read by the app
 

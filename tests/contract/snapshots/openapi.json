@@ -113,6 +113,25 @@
               }
             ]
           },
+          "metadata_breakdown": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MetadataBreakdownItem"
+            },
+            "title": "Metadata Breakdown",
+            "type": "array"
+          },
+          "metadata_group_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata Group By"
+          },
           "model_breakdown": {
             "items": {
               "$ref": "#/components/schemas/ModelBreakdownItem"
@@ -141,6 +160,9 @@
             },
             "title": "Top Intents",
             "type": "array"
+          },
+          "unpriced": {
+            "$ref": "#/components/schemas/UnpricedBucketResponse"
           }
         },
         "required": [
@@ -1948,6 +1970,54 @@
         "title": "BaseAPIResponse[MessageResponse]",
         "type": "object"
       },
+      "BaseAPIResponse_MetadataBreakdownResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetadataBreakdownResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[MetadataBreakdownResponse]",
+        "type": "object"
+      },
       "BaseAPIResponse_NoneType_": {
         "properties": {
           "error_code": {
@@ -2470,6 +2540,54 @@
         "title": "BaseAPIResponse[TenantPrivacyPolicyResponse]",
         "type": "object"
       },
+      "BaseAPIResponse_TenantUsageSummaryResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenantUsageSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[TenantUsageSummaryResponse]",
+        "type": "object"
+      },
       "BaseAPIResponse_UserProfileResponse_": {
         "properties": {
           "error_code": {
@@ -2564,6 +2682,102 @@
           }
         },
         "title": "BaseAPIResponse[VerificationResponse]",
+        "type": "object"
+      },
+      "BaseAPIResponse_WebhookDeadLetterListResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebhookDeadLetterListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[WebhookDeadLetterListResponse]",
+        "type": "object"
+      },
+      "BaseAPIResponse_WebhookDeadLetterResponse_": {
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebhookDeadLetterResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_code": {
+            "default": 200,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "BaseAPIResponse[WebhookDeadLetterResponse]",
         "type": "object"
       },
       "BaseAPIResponse_dict_": {
@@ -4886,6 +5100,172 @@
         "title": "EffectiveModelSet",
         "type": "object"
       },
+      "EmbeddingData": {
+        "properties": {
+          "embedding": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Embedding"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "object": {
+            "const": "embedding",
+            "default": "embedding",
+            "title": "Object",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "embedding"
+        ],
+        "title": "EmbeddingData",
+        "type": "object"
+      },
+      "EmbeddingUsage": {
+        "properties": {
+          "prompt_tokens": {
+            "default": 0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "EmbeddingUsage",
+        "type": "object"
+      },
+      "EmbeddingsRequest": {
+        "description": "OpenAI-compatible ``POST /v1/embeddings`` body.\n\n``model`` is accepted for SDK compatibility; when it names a known gateway\nalias or the configured model the request routes to the configured embed\nrole, and an unknown model is passed through to the engine for validation.",
+        "properties": {
+          "dimensions": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requested vector length; must match the served model's dimension.",
+            "title": "Dimensions"
+          },
+          "encoding_format": {
+            "default": "float",
+            "description": "Return vectors as float arrays (default) or OpenAI-compatible base64.",
+            "enum": [
+              "float",
+              "base64"
+            ],
+            "title": "Encoding Format",
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "Text to embed: one string or an array of strings.",
+            "title": "Input"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bounded gateway attribution metadata recorded on traces and usage.",
+            "title": "Metadata"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Embedding model id. The configured embed role serves known aliases; a custom id is forwarded to the inference engine.",
+            "title": "Model"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OpenAI end-user field accepted for compatibility; not used for identity.",
+            "title": "User"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "title": "EmbeddingsRequest",
+        "type": "object"
+      },
+      "EmbeddingsResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/EmbeddingData"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "object": {
+            "const": "list",
+            "default": "list",
+            "title": "Object",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/EmbeddingUsage"
+          }
+        },
+        "required": [
+          "data",
+          "model",
+          "usage"
+        ],
+        "title": "EmbeddingsResponse",
+        "type": "object"
+      },
       "EvaluationStatus": {
         "enum": [
           "PENDING",
@@ -5972,6 +6352,16 @@
           },
           "total_tokens": {
             "title": "Total Tokens",
+            "type": "integer"
+          },
+          "unpriced_requests": {
+            "default": 0,
+            "title": "Unpriced Requests",
+            "type": "integer"
+          },
+          "unpriced_tokens": {
+            "default": 0,
+            "title": "Unpriced Tokens",
             "type": "integer"
           }
         },
@@ -7520,8 +7910,100 @@
         "title": "MessageUpdate",
         "type": "object"
       },
+      "MetadataBreakdownItem": {
+        "description": "Spend and latency for one value of a bounded metadata tag.\n\n``value`` is ``None`` for requests whose metadata omitted the tag (or was\nabsent); it is included so the buckets account for the whole window.",
+        "properties": {
+          "avg_latency_ms": {
+            "default": 0.0,
+            "title": "Avg Latency Ms",
+            "type": "number"
+          },
+          "cache_hit_rate": {
+            "default": 0.0,
+            "title": "Cache Hit Rate",
+            "type": "number"
+          },
+          "cache_hits": {
+            "default": 0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
+          "group_by": {
+            "title": "Group By",
+            "type": "string"
+          },
+          "requests": {
+            "default": 0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "total_cost": {
+            "default": 0.0,
+            "title": "Total Cost",
+            "type": "number"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "group_by"
+        ],
+        "title": "MetadataBreakdownItem",
+        "type": "object"
+      },
+      "MetadataBreakdownResponse": {
+        "properties": {
+          "group_by": {
+            "title": "Group By",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MetadataBreakdownItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "time_range": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Range"
+          }
+        },
+        "required": [
+          "group_by",
+          "items"
+        ],
+        "title": "MetadataBreakdownResponse",
+        "type": "object"
+      },
       "ModelBreakdownItem": {
         "properties": {
+          "cost_known": {
+            "default": true,
+            "title": "Cost Known",
+            "type": "boolean"
+          },
           "model": {
             "title": "Model",
             "type": "string"
@@ -8173,6 +8655,219 @@
         "title": "ReadinessStatus",
         "type": "string"
       },
+      "RerankDocument": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "RerankDocument",
+        "type": "object"
+      },
+      "RerankRequest": {
+        "description": "Cohere/Jina-compatible ``POST /v1/rerank`` body.\n\n``documents`` is the standard field; ``texts`` is accepted as a Jina-style\nalias. Exactly one list with 1..256 non-empty strings is required.",
+        "properties": {
+          "documents": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Candidate documents to rank.",
+            "title": "Documents"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bounded gateway attribution metadata recorded on traces and usage.",
+            "title": "Metadata"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rerank model id. The configured rerank role serves known aliases; a custom id is forwarded to the inference engine.",
+            "title": "Model"
+          },
+          "query": {
+            "description": "Query to score documents against.",
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "return_documents": {
+            "default": false,
+            "description": "Include each document's text in the result entries.",
+            "title": "Return Documents",
+            "type": "boolean"
+          },
+          "texts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Alias for `documents` accepted by Jina-style clients.",
+            "title": "Texts"
+          },
+          "top_n": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return only the best N results after sorting.",
+            "title": "Top N"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "RerankRequest",
+        "type": "object"
+      },
+      "RerankResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "title": "Meta",
+            "type": "object"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RerankResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/RerankUsage"
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "results",
+          "meta",
+          "usage"
+        ],
+        "title": "RerankResponse",
+        "type": "object"
+      },
+      "RerankResult": {
+        "properties": {
+          "document": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RerankDocument"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "relevance_score": {
+            "title": "Relevance Score",
+            "type": "number"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Normalized engine score (same as relevance_score).",
+            "title": "Score"
+          },
+          "score_raw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Raw cross-encoder logit exposed by inference-platform.",
+            "title": "Score Raw"
+          }
+        },
+        "required": [
+          "index",
+          "relevance_score"
+        ],
+        "title": "RerankResult",
+        "type": "object"
+      },
+      "RerankUsage": {
+        "properties": {
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "RerankUsage",
+        "type": "object"
+      },
       "RetentionSweepResponse": {
         "properties": {
           "dry_run": {
@@ -8267,7 +8962,9 @@
           "QDRANT_EXACT",
           "QDRANT_SEMANTIC",
           "QDRANT_FAST",
-          "GUARDRAIL_BLOCKED"
+          "GUARDRAIL_BLOCKED",
+          "EMBEDDINGS",
+          "RERANK"
         ],
         "title": "RoutingDecision",
         "type": "string"
@@ -9245,6 +9942,98 @@
         "title": "TenantPrivacyPolicyUpsert",
         "type": "object"
       },
+      "TenantUsageSummaryItem": {
+        "properties": {
+          "active_keys": {
+            "default": 0,
+            "title": "Active Keys",
+            "type": "integer"
+          },
+          "avg_latency_ms": {
+            "default": 0.0,
+            "title": "Avg Latency Ms",
+            "type": "number"
+          },
+          "cache_hit_rate": {
+            "default": 0.0,
+            "title": "Cache Hit Rate",
+            "type": "number"
+          },
+          "cache_hits": {
+            "default": 0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
+          "last_request_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Request At"
+          },
+          "requests": {
+            "default": 0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "total_cost": {
+            "default": 0.0,
+            "title": "Total Cost",
+            "type": "number"
+          },
+          "total_keys": {
+            "default": 0,
+            "title": "Total Keys",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tenant_id"
+        ],
+        "title": "TenantUsageSummaryItem",
+        "type": "object"
+      },
+      "TenantUsageSummaryResponse": {
+        "properties": {
+          "tenants": {
+            "items": {
+              "$ref": "#/components/schemas/TenantUsageSummaryItem"
+            },
+            "title": "Tenants",
+            "type": "array"
+          },
+          "time_range": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Range"
+          }
+        },
+        "required": [
+          "tenants"
+        ],
+        "title": "TenantUsageSummaryResponse",
+        "type": "object"
+      },
       "TimeSeriesDataPoint": {
         "properties": {
           "cache_hits": {
@@ -9338,6 +10127,63 @@
           "count"
         ],
         "title": "TopIntentItem",
+        "type": "object"
+      },
+      "UnpricedBucketResponse": {
+        "description": "Explicit bucket for ``cost_known=false`` usage.\n\nThese rows have no catalog price, so their recorded cost is not a real $0;\nsurfacing them separately keeps them from silently disappearing into the\nknown-spend totals.",
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/UnpricedModelItem"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "requests": {
+            "default": 0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "UnpricedBucketResponse",
+        "type": "object"
+      },
+      "UnpricedModelItem": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "requests": {
+            "default": 0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "total_cost": {
+            "default": 0.0,
+            "title": "Total Cost",
+            "type": "number"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "UnpricedModelItem",
         "type": "object"
       },
       "Usage": {
@@ -9547,6 +10393,139 @@
           "results"
         ],
         "title": "VerificationResponse",
+        "type": "object"
+      },
+      "WebhookDeadLetterListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WebhookDeadLetterResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "skip": {
+            "title": "Skip",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "WebhookDeadLetterListResponse",
+        "type": "object"
+      },
+      "WebhookDeadLetterResponse": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "event": {
+            "additionalProperties": true,
+            "title": "Event",
+            "type": "object"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "failed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status Code"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
+          }
+        },
+        "required": [
+          "id",
+          "delivery_id",
+          "event_type",
+          "event",
+          "payload",
+          "webhook_url",
+          "attempts",
+          "last_status_code",
+          "last_error",
+          "created_at",
+          "failed_at"
+        ],
+        "title": "WebhookDeadLetterResponse",
         "type": "object"
       }
     },
@@ -11837,6 +12816,135 @@
         ]
       }
     },
+    "/api/v1/admin/tenants/usage": {
+      "get": {
+        "description": "Per-tenant requests, spend, tokens, latency, cache hits, and key counts.",
+        "operationId": "get_tenant_usage_summary_api_v1_admin_tenants_usage_get",
+        "parameters": [
+          {
+            "description": "Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
+            "in": "query",
+            "name": "time_range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
+              "title": "Time Range"
+            }
+          },
+          {
+            "description": "Start time for the usage window",
+            "in": "query",
+            "name": "start_time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start time for the usage window",
+              "title": "Start Time"
+            }
+          },
+          {
+            "description": "End time for the usage window",
+            "in": "query",
+            "name": "end_time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End time for the usage window",
+              "title": "End Time"
+            }
+          },
+          {
+            "description": "Optional tenant ID filter",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional tenant ID filter",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_TenantUsageSummaryResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Get Tenant Usage Summary",
+        "tags": [
+          "Tenant Usage (Admin)"
+        ]
+      }
+    },
     "/api/v1/admin/tenants/{tenant_id}/erase": {
       "post": {
         "description": "Erase tenant DB rows and tenant-scoped cache entries.\n\nDry-run by default. Real erasure requires confirm=true.",
@@ -11992,11 +13100,407 @@
         ]
       }
     },
+    "/api/v1/admin/webhook-dead-letters/": {
+      "get": {
+        "description": "List exhausted webhook deliveries newest-first.",
+        "operationId": "list_webhook_dead_letters_api_v1_admin_webhook_dead_letters__get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Exact event type filter",
+            "in": "query",
+            "name": "event_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact event type filter",
+              "title": "Event Type"
+            }
+          },
+          {
+            "description": "Exact delivery id filter",
+            "in": "query",
+            "name": "delivery_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact delivery id filter",
+              "title": "Delivery Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created To"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_WebhookDeadLetterListResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "List Webhook Dead Letters",
+        "tags": [
+          "Webhook Dead Letters (Admin)"
+        ]
+      }
+    },
+    "/api/v1/admin/webhook-dead-letters/{dead_letter_id}": {
+      "get": {
+        "description": "Fetch one dead-lettered webhook delivery by id.",
+        "operationId": "get_webhook_dead_letter_api_v1_admin_webhook_dead_letters__dead_letter_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dead_letter_id",
+            "required": true,
+            "schema": {
+              "title": "Dead Letter Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_WebhookDeadLetterResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminApiKeyAuth": []
+          }
+        ],
+        "summary": "Get Webhook Dead Letter",
+        "tags": [
+          "Webhook Dead Letters (Admin)"
+        ]
+      }
+    },
     "/api/v1/analytics/dashboard": {
       "get": {
         "description": "Get aggregated analytics data for the dashboard (KPIs, time series, cache performance, model breakdown, and latency metrics).",
         "operationId": "get_dashboard_data_api_v1_analytics_dashboard_get",
         "parameters": [
+          {
+            "description": "Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
+            "in": "query",
+            "name": "time_range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
+              "title": "Time Range"
+            }
+          },
+          {
+            "description": "Start time for analytics range",
+            "in": "query",
+            "name": "start_time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start time for analytics range",
+              "title": "Start Time"
+            }
+          },
+          {
+            "description": "End time for analytics range",
+            "in": "query",
+            "name": "end_time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End time for analytics range",
+              "title": "End Time"
+            }
+          },
+          {
+            "description": "Optional tenant ID filter",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional tenant ID filter",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "description": "Bounded metadata tag to split spend and latency by (app, agent, workflow, customer_id).",
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "app",
+              "description": "Bounded metadata tag to split spend and latency by (app, agent, workflow, customer_id).",
+              "enum": [
+                "app",
+                "agent",
+                "workflow",
+                "customer_id"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseAPIResponse_AnalyticsDashboardResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get Dashboard Data",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/group-by": {
+      "get": {
+        "description": "Group spend (llm_usage) and latency (gateway_requests) by a metadata tag.",
+        "operationId": "get_metadata_group_by_api_v1_analytics_group_by_get",
+        "parameters": [
+          {
+            "description": "Bounded metadata tag to split spend and latency by (app, agent, workflow, customer_id).",
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "app",
+              "description": "Bounded metadata tag to split spend and latency by (app, agent, workflow, customer_id).",
+              "enum": [
+                "app",
+                "agent",
+                "workflow",
+                "customer_id"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
           {
             "description": "Time range shortcut: 1h, 3h, 6h, 12h, 1d, 3d, 7d, 14d, 30d",
             "in": "query",
@@ -12109,7 +13613,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BaseAPIResponse_AnalyticsDashboardResponse_"
+                  "$ref": "#/components/schemas/BaseAPIResponse_MetadataBreakdownResponse_"
                 }
               }
             },
@@ -12134,7 +13638,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Get Dashboard Data",
+        "summary": "Get Metadata Group By",
         "tags": [
           "Analytics"
         ]
@@ -13404,6 +14908,162 @@
         "summary": "Update Assistant Message",
         "tags": [
           "Conversations"
+        ]
+      }
+    },
+    "/api/v1/embeddings": {
+      "post": {
+        "description": "Create embeddings through inference-platform (OpenAI-compatible).",
+        "operationId": "embeddings_api_v1_embeddings_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request (unsupported service or disallowed model)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, unknown, or inactive API key."
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Prepaid budget exhausted."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Idempotency conflict (same key with different request body, or key already in progress)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Request body failed validation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Quota or bulkhead limit reached; retryable responses carry Retry-After."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected gateway error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "No provider could answer; retryable responses carry Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Provider or request timeout."
+          }
+        },
+        "summary": "Embeddings",
+        "tags": [
+          "Data Plane"
         ]
       }
     },
@@ -15230,6 +16890,162 @@
         ]
       }
     },
+    "/api/v1/rerank": {
+      "post": {
+        "description": "Rerank documents through inference-platform (Cohere/Jina-compatible).",
+        "operationId": "rerank_api_v1_rerank_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RerankRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RerankResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request (unsupported service or disallowed model)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, unknown, or inactive API key."
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Prepaid budget exhausted."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Idempotency conflict (same key with different request body, or key already in progress)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Request body failed validation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Quota or bulkhead limit reached; retryable responses carry Retry-After."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected gateway error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "No provider could answer; retryable responses carry Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Provider or request timeout."
+          }
+        },
+        "summary": "Rerank",
+        "tags": [
+          "Data Plane"
+        ]
+      }
+    },
     "/api/v1/shadow-cache/evaluations": {
       "get": {
         "description": "Paginated shadow evaluations, newest first, for drill-down inspection.",
@@ -16303,6 +18119,162 @@
         ]
       }
     },
+    "/v1/embeddings": {
+      "post": {
+        "description": "Create embeddings through inference-platform (OpenAI-compatible).",
+        "operationId": "embeddings_v1_embeddings_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request (unsupported service or disallowed model)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, unknown, or inactive API key."
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Prepaid budget exhausted."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Idempotency conflict (same key with different request body, or key already in progress)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Request body failed validation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Quota or bulkhead limit reached; retryable responses carry Retry-After."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected gateway error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "No provider could answer; retryable responses carry Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Provider or request timeout."
+          }
+        },
+        "summary": "Embeddings",
+        "tags": [
+          "Data Plane"
+        ]
+      }
+    },
     "/v1/models": {
       "get": {
         "description": "List the models this gateway can serve, including routing aliases (`fast`, `cheap`, `quality`). Disabled models and models whose provider has no credentials are hidden unless `include_unavailable=true`, which requires a valid `X-Admin-Key`. Callers sending `anthropic-version` receive the Anthropic Models API envelope instead.",
@@ -16422,6 +18394,162 @@
         "summary": "List Models",
         "tags": [
           "Models"
+        ]
+      }
+    },
+    "/v1/rerank": {
+      "post": {
+        "description": "Rerank documents through inference-platform (Cohere/Jina-compatible).",
+        "operationId": "rerank_v1_rerank_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RerankRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RerankResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request (unsupported service or disallowed model)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, unknown, or inactive API key."
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Prepaid budget exhausted."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Idempotency conflict (same key with different request body, or key already in progress)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Request body failed validation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Quota or bulkhead limit reached; retryable responses carry Retry-After."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected gateway error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "No provider could answer; retryable responses carry Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorResponse"
+                }
+              }
+            },
+            "description": "Provider or request timeout."
+          }
+        },
+        "summary": "Rerank",
+        "tags": [
+          "Data Plane"
         ]
       }
     }

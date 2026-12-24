@@ -330,6 +330,47 @@ class InferenceClient:
         ordered = sorted(data, key=lambda item: item.get("index", 0))
         return [[float(v) for v in item["embedding"]] for item in ordered]
 
+    async def embed_response(
+        self,
+        texts: list[str],
+        *,
+        model: str | None = None,
+        dimensions: int | None = None,
+    ) -> dict[str, Any]:
+        """Raw ``/embeddings`` response, preserving model id and usage.
+
+        The cache path uses :meth:`embed` and only needs vectors; the public
+        ``/v1/embeddings`` surface also has to return the served model and token
+        usage, so this variant returns the validated engine body unchanged.
+        """
+        url = self.url_for("embed")
+        timeout = self.timeout_for("embed")
+        payload: dict[str, Any] = {"input": texts, "dense": True}
+        if dimensions is not None:
+            payload["dimensions"] = dimensions
+        payload = self._with_role(payload, "embed", model)
+
+        async def _call() -> dict[str, Any]:
+            try:
+                response = await self._async_for(url, timeout).post(
+                    "/embeddings", json=payload
+                )
+            except (httpx.HTTPError, OSError) as exc:
+                raise self._transport_error(exc, "embeddings", url) from exc
+            self._raise_for(response, "embeddings")
+            body = response.json()
+            if not isinstance(body, dict):
+                raise InferenceUnavailable("embeddings response was not an object")
+            self._extract_vectors(body, len(texts))
+            return body
+
+        return await execute_with_retry(
+            _call,
+            timeout_seconds=timeout,
+            max_retries=self.max_retries,
+            retry_predicate=_is_retryable,
+        )
+
     async def embed(
         self, texts: list[str], *, model: str | None = None
     ) -> list[list[float]]:
@@ -407,6 +448,71 @@ class InferenceClient:
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {"query": query, "documents": documents}
         return self._with_role(payload, role, model)
+
+    async def rerank_response(
+        self,
+        query: str,
+        documents: list[str],
+        *,
+        role: str = "rerank",
+        model: str | None = None,
+        top_n: int | None = None,
+        return_documents: bool = False,
+    ) -> dict[str, Any]:
+        """Raw ``/rerank`` response, preserving ranked order and normalized scores.
+
+        The cache path uses :meth:`rerank` for raw logits in input order. The
+        public ``/v1/rerank`` surface is Cohere/Jina-compatible, so it needs the
+        sorted results, normalized ``score``, and document text.
+        """
+        if not documents:
+            return {
+                "results": [],
+                "meta": {
+                    "model": model or self._pin_for(role) or "",
+                    "billed_units": {"documents": 0},
+                },
+            }
+        url = self.url_for(role)
+        timeout = self.timeout_for(role)
+        payload: dict[str, Any] = {"query": query, "documents": documents}
+        if top_n is not None:
+            payload["top_n"] = top_n
+        if return_documents:
+            payload["return_documents"] = True
+        payload = self._with_role(payload, role, model)
+
+        async def _call() -> dict[str, Any]:
+            try:
+                response = await self._async_for(url, timeout).post(
+                    "/rerank", json=payload
+                )
+            except (httpx.HTTPError, OSError) as exc:
+                raise self._transport_error(exc, "rerank", url) from exc
+            self._raise_for(response, "rerank")
+            body = response.json()
+            if not isinstance(body, dict):
+                raise InferenceUnavailable("rerank response was not an object")
+            results = body.get("results")
+            expected = min(top_n, len(documents)) if top_n else len(documents)
+            if not isinstance(results, list) or len(results) != expected:
+                raise InferenceUnavailable(
+                    f"rerank response had {len(results or [])} results, expected {expected}"
+                )
+            for item in results:
+                if not isinstance(item, dict):
+                    raise InferenceUnavailable("rerank result was not an object")
+                index = int(item.get("index", -1))
+                if not 0 <= index < len(documents):
+                    raise InferenceUnavailable(f"rerank index {index} out of range")
+            return body
+
+        return await execute_with_retry(
+            _call,
+            timeout_seconds=timeout,
+            max_retries=self.max_retries,
+            retry_predicate=_is_retryable,
+        )
 
     async def rerank(
         self,

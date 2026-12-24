@@ -45,6 +45,13 @@ from app.modules.qdrant.retention_policy import compute_retention_value
 
 logger = logging.getLogger(__name__)
 
+#: Versioned sparse-tokenizer contract for the pgvector backend (Phase 9.3).
+#: Postgres ``simple`` text search is the tokenizer (lowercase + token split,
+#: no stemming) and rows are stamped with this version so a future tokenizer
+#: change quarantines old sparse documents instead of mixing contracts.
+PGVECTOR_SPARSE_TOKENIZER_VERSION = "pg-fts-simple-v1"
+PGVECTOR_SPARSE_TEXT_SEARCH_CONFIG = "simple"
+
 MAX_BULK_EVICT_POINTS = 10_000
 MAX_HNSW_DIMENSIONS = 2000
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -149,6 +156,10 @@ _INSERT_COLUMNS: tuple[tuple[str, str], ...] = (
     ("prompt_embedding", "CAST(:prompt_embedding AS vector)"),
     ("system_prompt_embedding", "CAST(:system_prompt_embedding AS vector)"),
     ("user_prompt_embedding", "CAST(:user_prompt_embedding AS vector)"),
+    (
+        "sparse_document",
+        "to_tsvector('simple', COALESCE(CAST(:sparse_document_text AS text), ''))",
+    ),
 )
 
 
@@ -169,7 +180,7 @@ class PgVectorCacheCollectionService:
     """Dense-first ``CacheBackendPort`` implementation on Postgres/pgvector."""
 
     backend_name = "pgvector"
-    supports_hybrid = False
+    supports_hybrid = True
 
     def __init__(
         self,
@@ -199,8 +210,18 @@ class PgVectorCacheCollectionService:
         return float(config.PGVECTOR_DENSE_SEARCH_HIGH_THRESHOLD)
 
     @property
+    def hybrid_enabled(self) -> bool:
+        return bool(getattr(config, "PGVECTOR_HYBRID_ENABLED", True))
+
+    @property
     def semantic_candidate_threshold(self) -> float:
+        if self.hybrid_enabled:
+            return float(config.PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE)
         return float(config.PGVECTOR_SEMANTIC_MIN_SCORE)
+
+    @property
+    def rrf_k(self) -> int:
+        return max(1, int(getattr(config, "PGVECTOR_RRF_K", 60)))
 
     @property
     def search_limit(self) -> int:
@@ -436,6 +457,65 @@ class PgVectorCacheCollectionService:
             rows = _read_mappings(session.execute(text(sql), params))
         return [self._row_to_match(row) for row in rows]
 
+    @staticmethod
+    def _build_sparse_document_text(
+        system_prompt: str | None,
+        user_prompt: str | None,
+        prompt: str | None,
+    ) -> str:
+        parts: list[str] = []
+        for part in (system_prompt, user_prompt or prompt):
+            if part and part.strip() and part.strip() not in parts:
+                parts.append(part.strip())
+        return " ".join(parts)
+
+    @staticmethod
+    def _tsquery_sql() -> str:
+        """OR-of-lexemes tsquery expression over the bound ``:sparse_q``."""
+        config_name = PGVECTOR_SPARSE_TEXT_SEARCH_CONFIG
+        return (
+            f"to_tsquery('{config_name}', "
+            f"replace(plainto_tsquery('{config_name}', "
+            "CAST(:sparse_q AS text))::text, ' & ', ' | '))"
+        )
+
+    def _query_sparse_rows(
+        self,
+        *,
+        query_text: str | None,
+        query_filter: CacheFilter | None,
+        filter_payload: dict[str, Any] | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Lexical Postgres FTS branch ranked by ``ts_rank_cd``."""
+        if not query_text or not query_text.strip():
+            return []
+        tsquery = self._tsquery_sql()
+        params: dict[str, Any] = {
+            "sparse_q": query_text.strip(),
+            "limit": int(limit),
+            "sparse_version": PGVECTOR_SPARSE_TOKENIZER_VERSION,
+        }
+        resolved_filter = self._resolve_filter(query_filter, filter_payload)
+        where_parts = [
+            "sparse_document IS NOT NULL",
+            "sparse_embedding_version = :sparse_version",
+            f"sparse_document @@ {tsquery}",
+        ]
+        if resolved_filter is not None:
+            where_parts.append(self._compile_filter(resolved_filter, params))
+        where_sql = " AND ".join(where_parts)
+        sql = (
+            f"SELECT {_SELECT_COLUMNS}, "
+            f"ts_rank_cd(sparse_document, {tsquery}) AS score "
+            f"FROM {self.table_name} "
+            f"WHERE {where_sql} "
+            "ORDER BY score DESC LIMIT :limit"
+        )
+        with self._session() as session:
+            rows = _read_mappings(session.execute(text(sql), params))
+        return [self._row_to_match(row, include_score=True) for row in rows]
+
     # ---------------------------------------------------------- dense queries
     def _query_dense_rows(
         self,
@@ -505,40 +585,96 @@ class PgVectorCacheCollectionService:
         system_prompt_sparse: dict[str, list] | None = None,
         user_prompt_vector: list[float] | None = None,
         user_prompt_sparse: dict[str, list] | None = None,
+        system_prompt_text: str | None = None,
+        user_prompt_text: str | None = None,
         filter_payload: dict[str, Any] | None = None,
         query_filter: CacheFilter | None = None,
         limit: int = 10,
         score_threshold: float | None = None,
         prefetch_score_threshold: float | None = None,
     ) -> list[dict[str, Any]]:
-        """Dense-only stand-in for Qdrant's hybrid RRF search.
+        """Hybrid dense + Postgres-FTS search with RRF fusion (Phase 9.3).
 
-        Sparse BM25 vectors are not stored by the pgvector backend (Phase 1,
-        ADR 0004). The system and user dense branches are queried separately
-        (each can use its own HNSW index) and merged by max cosine similarity,
-        preserving the candidate-feed contract with the reranker.
+        When ``PGVECTOR_HYBRID_ENABLED`` is true and query text is provided, the
+        system/user dense branches are fused with lexical Postgres FTS branches
+        (``sparse_document @@ tsquery`` ranked by ``ts_rank_cd``) using
+        reciprocal-rank fusion with ``PGVECTOR_RRF_K``. Without text (older
+        callers or hybrid disabled) the dense branches merge by max cosine,
+        preserving the Phase 1 dense-first contract. ``sparse_*`` dicts remain
+        accepted for port parity; the pgvector sparse contract is versioned
+        Postgres FTS (``PGVECTOR_SPARSE_TOKENIZER_VERSION``), not fastembed BM25.
         """
         try:
-            branches: list[tuple[str, list[float]]] = []
+            dense_branches: list[tuple[str, list[float]]] = []
             if system_prompt_vector:
-                branches.append(("system_prompt_embedding", system_prompt_vector))
+                dense_branches.append(("system_prompt_embedding", system_prompt_vector))
             if user_prompt_vector:
-                branches.append(("user_prompt_embedding", user_prompt_vector))
-            if not branches:
+                dense_branches.append(("user_prompt_embedding", user_prompt_vector))
+            sparse_branches: list[tuple[str, str]] = []
+            if self.hybrid_enabled:
+                if system_prompt_text and system_prompt_text.strip():
+                    sparse_branches.append(("system_prompt_bm25", system_prompt_text))
+                if user_prompt_text and user_prompt_text.strip():
+                    sparse_branches.append(("user_prompt_bm25", user_prompt_text))
+            if not dense_branches and not sparse_branches:
                 return []
 
             resolved_filter = self._resolve_filter(query_filter, filter_payload)
             branch_limit = max(int(limit) * 2, int(limit))
-            merged: dict[str, dict[str, Any]] = {}
-            for using, vector in branches:
-                rows = self._query_dense_rows(
-                    using=using,
-                    vector=vector,
-                    query_filter=resolved_filter,
-                    filter_payload=None,
-                    limit=branch_limit,
-                    score_threshold=prefetch_score_threshold,
+            branch_rows: list[list[dict[str, Any]]] = []
+            for using, vector in dense_branches:
+                branch_rows.append(
+                    self._query_dense_rows(
+                        using=using,
+                        vector=vector,
+                        query_filter=resolved_filter,
+                        filter_payload=None,
+                        limit=branch_limit,
+                        score_threshold=prefetch_score_threshold,
+                    )
                 )
+            for _using, query_text in sparse_branches:
+                branch_rows.append(
+                    self._query_sparse_rows(
+                        query_text=query_text,
+                        query_filter=resolved_filter,
+                        filter_payload=None,
+                        limit=branch_limit,
+                    )
+                )
+
+            if sparse_branches:
+                # Reciprocal-rank fusion mirrors Qdrant's Fusion.RRF contract;
+                # scores are rank-based (1/(k+rank) per branch), not cosine.
+                k = self.rrf_k
+                fused: dict[str, dict[str, Any]] = {}
+                for rows in branch_rows:
+                    for rank, match in enumerate(rows, start=1):
+                        point_id = match["id"]
+                        contribution = 1.0 / (k + rank)
+                        existing = fused.get(point_id)
+                        if existing is None:
+                            fused[point_id] = {**match, "score": contribution}
+                        else:
+                            existing["score"] = (
+                                float(existing.get("score") or 0.0) + contribution
+                            )
+                results = sorted(
+                    fused.values(),
+                    key=lambda item: float(item.get("score") or 0.0),
+                    reverse=True,
+                )
+                if score_threshold is not None:
+                    results = [
+                        match
+                        for match in results
+                        if float(match.get("score") or 0.0) >= float(score_threshold)
+                    ]
+                return results[: int(limit)]
+
+            # Dense-only fallback when hybrid is disabled or no query text.
+            merged: dict[str, dict[str, Any]] = {}
+            for rows in branch_rows:
                 for match in rows:
                     existing = merged.get(match["id"])
                     if existing is None or (
@@ -549,7 +685,6 @@ class PgVectorCacheCollectionService:
                         )
                     ):
                         merged[match["id"]] = match
-
             results = sorted(
                 merged.values(),
                 key=lambda item: item["score"] if item["score"] is not None else -1.0,
@@ -688,6 +823,11 @@ class PgVectorCacheCollectionService:
                 "completion_tokens",
             ):
                 params[column] = payload.get(column)
+
+            params["sparse_document_text"] = self._build_sparse_document_text(
+                system_prompt, user_prompt, prompt
+            )
+            params["sparse_embedding_version"] = PGVECTOR_SPARSE_TOKENIZER_VERSION
 
             columns_sql = ", ".join(column for column, _ in _INSERT_COLUMNS)
             values_sql = ", ".join(expr for _, expr in _INSERT_COLUMNS)

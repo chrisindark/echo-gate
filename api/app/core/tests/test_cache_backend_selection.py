@@ -136,7 +136,7 @@ class TestStorageFactoryCacheBackend(unittest.TestCase):
             backend = StorageFactory.cache_backend(backend="pgvector", vector_size=3)
         self.assertIsInstance(backend, PgVectorCacheCollectionService)
         self.assertEqual(backend.backend_name, "pgvector")
-        self.assertFalse(backend.supports_hybrid)
+        self.assertTrue(backend.supports_hybrid)
         self.assertEqual(backend.vector_size, 3)
 
     def test_qdrant_backend_builds_qdrant_service(self):

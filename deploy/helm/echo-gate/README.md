@@ -34,7 +34,30 @@ service. Point it at the platform chart
 | `echo-gate-api.existingSecret` | `""` | Pre-created Secret to mount (provider keys, `DATABASE_URL`, `MIGRATION_DATABASE_URL`). Secrets never come from `values.yaml` in plain text |
 | `echo-gate-api.extraEnvFromSecrets` | `[]` | Additional Secrets (e.g. cert-manager issued TLS) |
 | `echo-gate-api.ingress.enabled` | `false` | Enable to provision an Ingress with a TLS `secretName` (cert-manager Certificate) |
+| `echo-gate-api.monitoring.serviceMonitor.enabled` | `false` | Create a Prometheus Operator `ServiceMonitor` scraping `GET /metrics` on the API Service |
+| `echo-gate-api.monitoring.prometheusRule.enabled` | `false` | Create Prometheus Operator alerts: 5xx error rate, circuit breaker open, queue backlog, budget exhaustion |
 | `postgres.enabled` etc. | `true` | Disable to point at managed Postgres/Redis/Qdrant; override `echo-gate-api.config.{redisUrl,celeryBrokerUrl,qdrantUrl,databaseUrl}` |
+
+## Prometheus monitoring
+
+The API exposes `GET /metrics` when `config.metricsEnabled` is `"true"` (default).
+Enable the Prometheus Operator resources (requires the Prometheus Operator CRDs
+or `monitoring.coreos.com/v1` installed in the cluster):
+
+```bash
+helm upgrade echo-gate deploy/helm/echo-gate -n echo-gate \
+  --set echo-gate-api.monitoring.serviceMonitor.enabled=true \
+  --set echo-gate-api.monitoring.prometheusRule.enabled=true \
+  --set echo-gate-api.monitoring.serviceMonitor.labels.release=kube-prometheus-stack
+```
+
+`prometheusRule` alerts cover 5xx error rate, open circuit breakers, worker
+queue backlog, and budget exhaustion. Thresholds/durations are configurable
+under `echo-gate-api.monitoring.prometheusRule.{errorRateThreshold,
+breakerOpenFor, queueDepthThreshold, budgetExhaustionWindow}`. Import the
+shipped Grafana dashboard
+(`deploy/observability/grafana/echo-gate-dashboard.json`) and select the
+Prometheus data source.
 
 ## Migrations
 

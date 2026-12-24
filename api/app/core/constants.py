@@ -192,6 +192,8 @@ class ErrorCode:
     DATABASE_UNAVAILABLE = "database_unavailable"
     REDIS_UNAVAILABLE = "redis_unavailable"
     QDRANT_UNAVAILABLE = "qdrant_unavailable"
+    INFERENCE_UNAVAILABLE = "inference_unavailable"
+    INFERENCE_INVALID_REQUEST = "inference_invalid_request"
     INTERNAL_ERROR = "internal_error"
 
 
