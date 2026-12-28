@@ -1,6 +1,7 @@
 'use client';
 
 import { ApiKeysManager } from '@/components/api-keys-manager';
+import { CookiePreferencesButton } from '@/components/cookie-consent-banner';
 import { ProviderCredentialsManager } from '@/components/provider-credentials-manager';
 import { useApiKey } from '@/context/api-key-context';
 import { useAuth } from '@/context/auth-context';
@@ -19,6 +20,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Cookie,
   Copy,
   Eye,
   EyeOff,
@@ -604,6 +606,33 @@ export default function SettingsPage() {
               </code>
               . Cache entries, traces, and metrics remain isolated per tenant.
             </p>
+          </div>
+        </Card>
+
+        {/* Privacy & Cookie Preferences Card */}
+        <Card size="2" className="p-5 bg-muted/20 border-border/60">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="space-y-1">
+              <Heading size="3" className="flex items-center gap-2">
+                <Cookie className="w-4 h-4 text-primary" aria-hidden="true" />
+                <span>Privacy &amp; Cookie Preferences</span>
+              </Heading>
+              <Text size="1" color="gray">
+                Review what Echo Gate stores in your browser and change your
+                opt-in choice for Vercel Web Analytics and Speed Insights.
+              </Text>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/privacy"
+                className="inline-flex items-center justify-center rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                Privacy Policy
+              </Link>
+              <CookiePreferencesButton className="inline-flex items-center justify-center rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/15 transition-colors">
+                Manage Cookies
+              </CookiePreferencesButton>
+            </div>
           </div>
         </Card>
       </div>

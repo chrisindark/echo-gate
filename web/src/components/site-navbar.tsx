@@ -131,6 +131,7 @@ export function SiteNavbar() {
     { label: 'Playground', href: '/playground' },
     { label: 'Analytics', href: '/analytics' },
     { label: 'Traces', href: '/traces' },
+    { label: 'Privacy', href: '/privacy' },
   ];
 
   return (

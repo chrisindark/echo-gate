@@ -13,6 +13,7 @@ const PUBLIC_SHELL_PREFIXES = [
   '/signup',
   '/forgot-password',
   '/reset-password',
+  '/privacy',
 ];
 
 const CONSOLE_TITLES: [string, string][] = [

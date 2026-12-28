@@ -1,5 +1,6 @@
 'use client';
 
+import { AuthPageFooter } from '@/components/auth-page-footer';
 import { useAuth } from '@/context/auth-context';
 import { Card, Heading, Text } from '@radix-ui/themes';
 import {
@@ -147,6 +148,7 @@ export default function ForgotPasswordPage() {
             </form>
           )}
         </Card>
+        <AuthPageFooter />
       </div>
     </div>
   );

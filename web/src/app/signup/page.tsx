@@ -1,5 +1,6 @@
 'use client';
 
+import { AuthPageFooter } from '@/components/auth-page-footer';
 import { useAuth } from '@/context/auth-context';
 import { Button, Card, Heading, Text } from '@radix-ui/themes';
 import {
@@ -62,7 +63,7 @@ function SignUpFormContent() {
 
   if (user) {
     return (
-      <div className="flex-1 flex items-center justify-center p-6 py-16">
+      <div className="flex-1 flex flex-col items-center justify-center p-6 py-16 gap-6">
         <Card
           size="3"
           className="max-w-md w-full p-8 border-border text-center space-y-4"
@@ -103,6 +104,7 @@ function SignUpFormContent() {
             </Button>
           </div>
         </Card>
+        <AuthPageFooter />
       </div>
     );
   }
@@ -129,7 +131,7 @@ function SignUpFormContent() {
     };
 
     return (
-      <div className="flex-1 flex items-center justify-center p-6 py-16">
+      <div className="flex-1 flex flex-col items-center justify-center p-6 py-16 gap-6">
         <Card
           size="3"
           className="max-w-md w-full p-8 border-border text-center space-y-5"
@@ -193,6 +195,7 @@ function SignUpFormContent() {
             </Link>
           </div>
         </Card>
+        <AuthPageFooter />
       </div>
     );
   }
@@ -460,6 +463,8 @@ function SignUpFormContent() {
             </div>
           </form>
         </Card>
+
+        <AuthPageFooter />
       </div>
     </div>
   );

@@ -226,6 +226,7 @@ services:
       # Browser-resolved URL: the gateway is published on loopback port 8000.
       - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
       - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      - NEXT_PUBLIC_PRIVACY_EMAIL=${NEXT_PUBLIC_PRIVACY_EMAIL:-}
     volumes:
       - ../../web:/app
       - /app/node_modules

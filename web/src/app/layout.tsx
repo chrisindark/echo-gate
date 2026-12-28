@@ -1,9 +1,10 @@
 import { AppShell } from '@/components/app-shell';
+import { CookieConsentBanner } from '@/components/cookie-consent-banner';
+import { GatedAnalytics } from '@/components/gated-analytics';
 import { ApiKeyProvider } from '@/context/api-key-context';
 import { AuthProvider } from '@/context/auth-context';
+import { ConsentProvider } from '@/context/consent-context';
 import { ThemeProvider } from '@/components/theme-provider';
-import { Analytics } from '@vercel/analytics/next';
-import { SpeedInsights } from '@vercel/speed-insights/next';
 import '@radix-ui/themes/styles.css';
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
@@ -73,22 +74,24 @@ export default function RootLayout({
       </head>
       <body className="h-full flex flex-col bg-background text-foreground">
         <ThemeProvider>
-          <AuthProvider>
-            <ApiKeyProvider>
-              <React.Suspense
-                fallback={
-                  <main className="flex-1 flex flex-col min-h-dvh w-full min-w-0">
-                    {children}
-                  </main>
-                }
-              >
-                <AppShell>{children}</AppShell>
-              </React.Suspense>
-            </ApiKeyProvider>
-          </AuthProvider>
+          <ConsentProvider>
+            <AuthProvider>
+              <ApiKeyProvider>
+                <React.Suspense
+                  fallback={
+                    <main className="flex-1 flex flex-col min-h-dvh w-full min-w-0">
+                      {children}
+                    </main>
+                  }
+                >
+                  <AppShell>{children}</AppShell>
+                </React.Suspense>
+                <CookieConsentBanner />
+              </ApiKeyProvider>
+            </AuthProvider>
+            <GatedAnalytics />
+          </ConsentProvider>
         </ThemeProvider>
-        <Analytics />
-        <SpeedInsights />
       </body>
     </html>
   );

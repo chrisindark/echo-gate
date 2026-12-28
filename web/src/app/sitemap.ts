@@ -12,7 +12,14 @@ function resolveSiteUrl(): string {
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = resolveSiteUrl();
-  const routes = ['', '/playground', '/login', '/signup', '/forgot-password'];
+  const routes = [
+    '',
+    '/playground',
+    '/privacy',
+    '/login',
+    '/signup',
+    '/forgot-password',
+  ];
   return routes.map((route) => ({
     url: `${baseUrl}${route}`,
     changeFrequency: route === '' ? 'weekly' : 'monthly',
