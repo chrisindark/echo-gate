@@ -24,7 +24,7 @@ const markdownComponents: Components = {
   pre: ({ node, ...props }) => (
     <pre
       {...props}
-      className="my-2 overflow-x-auto rounded-xl bg-muted/40 border border-border/60 p-3 font-mono text-xs leading-relaxed"
+      className="my-1.5 overflow-x-auto rounded-lg bg-muted/40 border border-border/60 p-2.5 font-mono text-xs leading-normal"
     />
   ),
   code: ({ node, className, children, ...props }) => {
@@ -39,52 +39,52 @@ const markdownComponents: Components = {
     return (
       <code
         {...props}
-        className="rounded bg-muted/60 px-1 py-0.5 font-mono text-[0.85em] text-foreground"
+        className="rounded bg-muted/60 px-1 py-px font-mono text-[0.85em] text-foreground"
       >
         {children}
       </code>
     );
   },
   p: ({ node, ...props }) => (
-    <p {...props} className="my-2 first:mt-0 last:mb-0" />
+    <p {...props} className="my-1.5 first:mt-0 last:mb-0" />
   ),
   ul: ({ node, ...props }) => (
-    <ul {...props} className="my-2 list-disc pl-5 space-y-1" />
+    <ul {...props} className="my-1.5 list-disc pl-4 space-y-0.5" />
   ),
   ol: ({ node, ...props }) => (
-    <ol {...props} className="my-2 list-decimal pl-5 space-y-1" />
+    <ol {...props} className="my-1.5 list-decimal pl-4 space-y-0.5" />
   ),
   h1: ({ node, ...props }) => (
-    <h1 {...props} className="mt-3 mb-1 text-lg font-semibold" />
+    <h1 {...props} className="mt-2 mb-0.5 text-lg font-semibold" />
   ),
   h2: ({ node, ...props }) => (
-    <h2 {...props} className="mt-3 mb-1 text-base font-semibold" />
+    <h2 {...props} className="mt-2 mb-0.5 text-base font-semibold" />
   ),
   h3: ({ node, ...props }) => (
-    <h3 {...props} className="mt-2 mb-1 text-sm font-semibold" />
+    <h3 {...props} className="mt-1.5 mb-0.5 text-sm font-semibold" />
   ),
   blockquote: ({ node, ...props }) => (
     <blockquote
       {...props}
-      className="my-2 border-l-2 border-border pl-3 text-muted-foreground italic"
+      className="my-1.5 border-l-2 border-border pl-2.5 text-muted-foreground italic"
     />
   ),
   table: ({ node, ...props }) => (
-    <div className="my-2 overflow-x-auto">
+    <div className="my-1.5 overflow-x-auto">
       <table {...props} className="w-full border-collapse text-xs" />
     </div>
   ),
   th: ({ node, ...props }) => (
     <th
       {...props}
-      className="border border-border/60 bg-muted/40 px-2 py-1 text-left font-semibold"
+      className="border border-border/60 bg-muted/40 px-1.5 py-0.5 text-left font-semibold"
     />
   ),
   td: ({ node, ...props }) => (
-    <td {...props} className="border border-border/60 px-2 py-1" />
+    <td {...props} className="border border-border/60 px-1.5 py-0.5" />
   ),
   hr: ({ node, ...props }) => (
-    <hr {...props} className="my-3 border-border/60" />
+    <hr {...props} className="my-2 border-border/60" />
   ),
 };
 
@@ -96,7 +96,7 @@ export const MessageContent = memo(function MessageContent({
   return (
     <div
       className={cn(
-        'prose-chat leading-relaxed break-words [overflow-wrap:anywhere] text-sm sm:text-base',
+        'prose-chat leading-normal break-words [overflow-wrap:anywhere] text-sm sm:text-base',
         className
       )}
     >

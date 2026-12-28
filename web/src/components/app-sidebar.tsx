@@ -161,8 +161,8 @@ export function AppSidebar({
       {/* Header */}
       <div
         className={cn(
-          'h-14 border-b border-border flex items-center justify-between shrink-0',
-          collapsed ? 'px-3.5' : 'pl-3.5 pr-12 md:pr-3.5'
+          'h-12 border-b border-border flex items-center justify-between shrink-0',
+          collapsed ? 'px-3' : 'pl-3 pr-10 md:pr-2.5'
         )}
       >
         {!collapsed ? (
@@ -213,12 +213,12 @@ export function AppSidebar({
       {/* Navigation */}
       <nav
         aria-label="Console"
-        className="flex-1 py-3 px-2 space-y-1 overflow-y-auto"
+        className="flex-1 py-2 px-1.5 space-y-0.5 overflow-y-auto"
       >
         {!collapsed && (
           <Link
             href="/"
-            className="flex items-center gap-3 px-3 py-1.5 mb-1 rounded-lg text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+            className="flex items-center gap-2.5 px-2.5 py-1 mb-0.5 rounded-lg text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
           >
             <Home className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Home &amp; Overview</span>
@@ -253,7 +253,7 @@ export function AppSidebar({
               href={route.path}
               aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'relative flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors group',
+                'relative flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors group',
                 isActive
                   ? 'text-primary'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
@@ -291,7 +291,7 @@ export function AppSidebar({
           'border-t border-border shrink-0 transition-all',
           collapsed
             ? 'p-2 flex flex-col items-center gap-2'
-            : 'p-3 flex flex-col gap-2'
+            : 'p-2.5 flex flex-col gap-1.5'
         )}
       >
         {collapsed ? (
@@ -469,7 +469,7 @@ export function AppSidebar({
       <aside
         className={cn(
           'hidden md:flex flex-col shrink-0 h-full border-r border-border bg-card transition-[width] duration-200 overflow-hidden relative z-30',
-          isCollapsed ? 'w-16' : 'w-64'
+          isCollapsed ? 'w-14' : 'w-60'
         )}
       >
         {sidebarContent(isCollapsed)}

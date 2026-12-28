@@ -248,6 +248,32 @@ def _error_response(
     )
 
 
+def build_gateway_error_response(
+    path: str,
+    status_code: int,
+    message: str,
+    *,
+    code: str | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    """Build an error response that matches the surface owning ``path``.
+
+    Used by ASGI middleware (rate limiting, request-size limits) that runs
+    outside FastAPI's exception handlers and therefore cannot raise.
+    """
+    surface = surface_for_path(path)
+    if surface is None:
+        response_headers = dict(headers or {})
+        if code:
+            response_headers.setdefault(EchoGateHeaders.ERROR_CODE, code)
+        return JSONResponse(
+            status_code=status_code,
+            content={"detail": message},
+            headers=response_headers,
+        )
+    return _error_response(surface, status_code, message, code=code, headers=headers)
+
+
 async def http_exception_handler(
     request: Request, exc: StarletteHTTPException
 ) -> Response:

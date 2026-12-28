@@ -20,7 +20,7 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 `ECHO_GATE_RESULTS_CSV`); everything else an operator can set is in the template.
 
 <!-- BEGIN GENERATED: env vars (scripts/gen_env_docs.py) -->
-<!-- 238 variables. Regenerate with: python scripts/gen_env_docs.py -->
+<!-- 243 variables. Regenerate with: python scripts/gen_env_docs.py -->
 
 | Variable | Type | Default | Read in |
 | --- | --- | --- | --- |
@@ -165,6 +165,7 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 | `MAX_CONVERSATION_MESSAGE_CHARS` | int | `50000` | `core/config.py` |
 | `MAX_CONVERSATION_TITLE_CHARS` | int | `200` | `core/config.py` |
 | `MAX_PROMPT_CHARS` | int | `200000` | `core/config.py` |
+| `MAX_REQUEST_BODY_BYTES` | int | *(computed)* | `core/config.py` |
 | `METRICS_ENABLED` | bool | `true` | `core/config.py` |
 | `METRICS_QUEUE_DEPTH_ENABLED` | bool | `true` | `core/config.py` |
 | `MODEL_ALIASES_JSON` | str | — | `core/config.py` |
@@ -217,6 +218,9 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 | `REDIS_ENABLED` | bool? | — | `core/config.py` |
 | `REDIS_TTL` | int | `3600` | `core/config.py` |
 | `REDIS_URL` | str | `redis://localhost:6379/0` | `core/config.py` |
+| `REQUEST_RATE_LIMIT_ENABLED` | bool | `true` | `core/config.py` |
+| `REQUEST_RATE_LIMIT_MAX_REQUESTS` | int | `600` | `core/config.py` |
+| `REQUEST_RATE_LIMIT_WINDOW_SECONDS` | int | `60` | `core/config.py` |
 | `RERANKER_MODEL_NAME` | str | `Alibaba-NLP/gte-reranker-modernbert-base` | `core/config.py` |
 | `RERANKER_SCORING_MODE` | str | `multiplicative` | `core/config.py` |
 | `RERANKER_VERSION` | str | `v1` | `core/config.py` |
@@ -229,6 +233,7 @@ scripts read them (`ECHO_GATE_URL`, `ECHO_GATE_API_KEY`,
 | `RETRY_AFTER_DEFAULT_SECONDS` | int | `5` | `core/config.py` |
 | `RETRY_BACKOFF_INITIAL_SECONDS` | int | `1` | `core/config.py` |
 | `RETRY_BACKOFF_MAX_SECONDS` | int | `10` | `core/config.py` |
+| `SECURITY_HEADERS_ENABLED` | bool | `true` | `core/config.py` |
 | `SERVICE_NAME` | str | `""` | `core/logger.py` |
 | `SHADOW_CACHE_ENABLED` | bool | `true` | `core/config.py` |
 | `SHADOW_JUDGE_ENABLED` | bool | `true` | `core/config.py` |

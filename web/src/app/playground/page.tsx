@@ -740,8 +740,8 @@ export default function Home() {
       {/* Main Chat Area */}
       <main className="flex-1 flex flex-col h-full relative bg-background overflow-hidden min-w-0">
         {/* Playground Top Bar */}
-        <header className="h-12 md:h-14 border-b border-border bg-card/40 backdrop-blur-xs px-2.5 sm:px-3 md:px-4 flex items-center justify-between shrink-0 select-none">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-10 md:h-11 border-b border-border bg-card/40 backdrop-blur-xs px-2 sm:px-2.5 flex items-center justify-between shrink-0 select-none">
+          <div className="flex items-center gap-2 min-w-0">
             <div className="flex items-center gap-2">
               <Terminal className="w-4 h-4 text-primary" />
               <span className="font-semibold text-sm text-foreground">
@@ -864,7 +864,7 @@ export default function Home() {
         {/* Chat History / Output area */}
         <div
           ref={feedRef}
-          className="flex-1 overflow-y-auto px-2 py-3 sm:px-3 md:px-4 md:py-4 space-y-4 min-w-0"
+          className="flex-1 overflow-y-auto px-2 py-2 sm:px-3 md:px-4 md:py-2.5 space-y-2.5 min-w-0"
           aria-busy={loading}
         >
           <AnimatePresence>
@@ -873,12 +873,12 @@ export default function Home() {
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, y: -20 }}
-                className="h-full flex flex-col items-center justify-center text-center max-w-full md:max-w-md mx-auto space-y-4"
+                className="h-full flex flex-col items-center justify-center text-center max-w-full md:max-w-md mx-auto space-y-2"
               >
-                <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-2">
-                  <Sparkles className="w-8 h-8" />
+                <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary mb-1">
+                  <Sparkles className="w-6 h-6" />
                 </div>
-                <h2 className="text-2xl font-bold">How can I help you?</h2>
+                <h2 className="text-xl font-bold">How can I help you?</h2>
                 <p className="text-muted-foreground text-sm">
                   This gateway supports semantic caching. Ask a question, and if
                   you ask a similar one later, it&apos;ll return instantly!
@@ -890,11 +890,11 @@ export default function Home() {
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="max-w-3xl mx-auto space-y-4 pb-4 min-w-0"
+                className="max-w-5xl mx-auto space-y-2.5 pb-2 min-w-0"
               >
                 {/* User Message */}
                 <div className="flex flex-col items-end gap-1 min-w-0">
-                  <div className="bg-primary text-primary-foreground px-3.5 py-2.5 rounded-xl rounded-tr-sm max-w-[92%] sm:max-w-[88%] min-w-0 text-sm sm:text-base shadow-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                  <div className="bg-primary text-primary-foreground px-3 py-1.5 sm:py-2 rounded-lg rounded-tr-sm max-w-[92%] sm:max-w-[88%] min-w-0 text-sm sm:text-base shadow-sm leading-normal whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                     {submittedPrompt}
                   </div>
                   <CopyButton
@@ -908,21 +908,21 @@ export default function Home() {
                 {/* AI Response or Error */}
                 <div className="flex justify-start min-w-0">
                   {error ? (
-                    <div className="bg-destructive/10 border border-destructive/30 text-destructive px-3 py-3 sm:px-4 sm:py-3.5 rounded-xl rounded-tl-sm w-full min-w-0 shadow-sm space-y-2">
+                    <div className="bg-destructive/10 border border-destructive/30 text-destructive px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-lg rounded-tl-sm w-full min-w-0 shadow-sm space-y-1.5">
                       <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
                         <AlertCircle className="w-4 h-4 shrink-0" />
                         <span>Gateway / Provider Error</span>
                       </div>
-                      <div className="text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-96 overflow-y-auto font-mono">
+                      <div className="text-sm leading-normal whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-96 overflow-y-auto font-mono">
                         {error}
                       </div>
                       <RoutingDiagnosticsBox routing={routing} />
                     </div>
                   ) : (
-                    <div className="bg-card border border-border px-3 py-3 sm:px-4 sm:py-3.5 rounded-xl rounded-tl-sm min-w-0 shadow-sm w-full overflow-hidden">
+                    <div className="bg-card border border-border px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-lg rounded-tl-sm min-w-0 shadow-sm w-full overflow-hidden">
                       {/* Metadata Badges */}
                       {cacheStatus && (
-                        <div className="flex flex-wrap items-center gap-2 mb-3 text-xs font-medium">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-2 text-xs font-medium">
                           <div
                             className={cn(
                               'px-2 py-1 rounded-md flex items-center gap-1.5 border',
@@ -996,18 +996,18 @@ export default function Home() {
 
                       <RoutingDiagnosticsBox
                         routing={routing}
-                        className="mb-4"
+                        className="mb-2"
                       />
 
                       {/* Cache Details Card */}
                       {cacheInfo &&
                         (cacheStatus === 'HIT' ||
                           cacheStatus === 'DB RECOVERED') && (
-                          <div className="mb-4 bg-muted/50 rounded-lg p-3 text-lg border border-border/50">
-                            <div className="flex items-center gap-1.5 text-muted-foreground font-semibold mb-2 uppercase tracking-wider">
-                              <Tag className="w-5 h-5" /> Semantic Match Data
+                          <div className="mb-2 bg-muted/50 rounded-lg p-2 text-sm border border-border/50">
+                            <div className="flex items-center gap-1.5 text-muted-foreground font-semibold mb-1.5 uppercase tracking-wider">
+                              <Tag className="w-4 h-4" /> Semantic Match Data
                             </div>
-                            <div className="grid grid-cols-2 gap-2 text-muted-foreground">
+                            <div className="grid grid-cols-2 gap-1.5 text-muted-foreground">
                               <div>
                                 <span className="opacity-70">Intent:</span>{' '}
                                 <span className="text-foreground">
@@ -1033,7 +1033,7 @@ export default function Home() {
                         )}
 
                       {!loading && isJsonResponse && (
-                        <div className="flex items-center justify-between mb-3 pb-2 border-b border-border/60 text-xs">
+                        <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-border/60 text-xs">
                           <span className="text-muted-foreground flex items-center gap-1.5 font-medium">
                             <Braces className="w-3.5 h-3.5 text-primary" />{' '}
                             Valid JSON Output
@@ -1059,11 +1059,11 @@ export default function Home() {
 
                       {/* Thinking Process Accordion */}
                       {thinkingContent && (
-                        <div className="mb-4 rounded-xl border border-violet-border bg-violet-surface backdrop-blur-sm overflow-hidden transition-all">
+                        <div className="mb-2 rounded-lg border border-violet-border bg-violet-surface backdrop-blur-sm overflow-hidden transition-all">
                           <button
                             type="button"
                             onClick={() => setIsThinkingOpen(!isThinkingOpen)}
-                            className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-violet hover:bg-violet-surface transition-colors cursor-pointer select-none"
+                            className="w-full px-2.5 py-1.5 flex items-center justify-between text-xs font-medium text-violet hover:bg-violet-surface transition-colors cursor-pointer select-none"
                           >
                             <div className="flex items-center gap-2">
                               <Brain
@@ -1110,7 +1110,7 @@ export default function Home() {
                                 exit={{ height: 0, opacity: 0 }}
                                 transition={{ duration: 0.2 }}
                               >
-                                <div className="px-4 py-3 border-t border-violet-border text-xs text-violet whitespace-pre-wrap font-mono leading-relaxed bg-violet-surface max-h-64 overflow-y-auto">
+                                <div className="px-2.5 py-2 border-t border-violet-border text-xs text-violet whitespace-pre-wrap font-mono leading-normal bg-violet-surface max-h-56 overflow-y-auto">
                                   {thinkingContent}
                                   {isThinking && (
                                     <motion.span
@@ -1156,7 +1156,7 @@ export default function Home() {
                           />
                         </div>
                       ) : isJsonResponse && !rawView && formattedJson ? (
-                        <pre className="p-3 rounded-xl bg-muted/40 border border-border/60 font-mono text-sm overflow-x-auto leading-relaxed text-success whitespace-pre">
+                        <pre className="p-2.5 rounded-lg bg-muted/40 border border-border/60 font-mono text-xs overflow-x-auto leading-normal text-success whitespace-pre">
                           <code>{formattedJson}</code>
                           {loading && (
                             <motion.span
@@ -1174,7 +1174,7 @@ export default function Home() {
                       )}
 
                       {!loading && response && (
-                        <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-end">
+                        <div className="mt-2 pt-2 border-t border-border/50 flex items-center justify-end">
                           <CopyButton
                             text={response}
                             label="Copy response"
@@ -1193,7 +1193,7 @@ export default function Home() {
 
         {/* Jump to latest */}
         {!isNearBottom && (
-          <div className="px-4 pt-2 flex justify-center">
+          <div className="px-2 pt-1 flex justify-center">
             <button
               type="button"
               onClick={() => jumpToBottom('smooth')}
@@ -1205,8 +1205,8 @@ export default function Home() {
         )}
 
         {/* Input Form */}
-        <div className="px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:px-4 bg-gradient-to-t from-background via-background to-transparent">
-          <div className="max-w-3xl mx-auto">
+        <div className="px-2 pb-[calc(0.375rem+env(safe-area-inset-bottom))] pt-1 sm:px-3 md:px-4 bg-gradient-to-t from-background via-background to-transparent">
+          <div className="max-w-5xl mx-auto">
             <ChatComposer
               value={prompt}
               onChange={setPrompt}
@@ -1219,7 +1219,7 @@ export default function Home() {
               }
               autoFocus={!loading}
             />
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-2 px-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 mt-1 px-0.5">
               <span className="text-[10px] text-muted-foreground">
                 Echo Gate may produce inaccurate information about people,
                 places, or facts.
@@ -1276,7 +1276,7 @@ export default function Home() {
               }
               animate={
                 isDesktopParams
-                  ? { width: 320, opacity: 1 }
+                  ? { width: 280, opacity: 1 }
                   : { x: 0, opacity: 1 }
               }
               exit={
@@ -1288,9 +1288,9 @@ export default function Home() {
               role="dialog"
               aria-modal={!isDesktopParams}
               aria-label="Playground parameters"
-              className="flex flex-col border-l border-border bg-card shrink-0 h-full overflow-hidden fixed inset-y-0 right-0 z-50 w-[min(100vw,380px)] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[320px] lg:shadow-none"
+              className="flex flex-col border-l border-border bg-card shrink-0 h-full overflow-hidden fixed inset-y-0 right-0 z-50 w-[min(100vw,380px)] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[280px] lg:shadow-none"
             >
-              <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0">
+              <div className="h-11 border-b border-border px-3 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
                   <Settings2 className="w-4 h-4 text-primary" />
                   <span>Parameters</span>
@@ -1305,9 +1305,9 @@ export default function Home() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 md:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-6">
+              <div className="flex-1 overflow-y-auto p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-4">
                 <div>
-                  <div className="space-y-4">
+                  <div className="space-y-3">
                     {modelsError ? (
                       <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-2">
                         <div className="flex items-start gap-2">

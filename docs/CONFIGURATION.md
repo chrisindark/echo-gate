@@ -75,6 +75,16 @@ These are the variables worth knowing by name. For the complete set — includin
 every prompt-optimization, shadow, audit, telemetry, and webhook knob — see the
 generated [`ENV_VARS.md`](ENV_VARS.md) or the annotated `api/app/.env.example`.
 
+### Network and request shields
+
+| Variable                            | Default   | Why it matters                                                                                                                     |
+| ----------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `SECURITY_HEADERS_ENABLED`          | `true`    | Adds CSP, HSTS, `nosniff`, frame denial, Referrer-Policy and Permissions-Policy to responses; docs paths get a Swagger-compatible CSP. |
+| `REQUEST_RATE_LIMIT_ENABLED`        | `true`    | Generic per-IP fixed-window limiter ahead of identity resolution, returning `429` with `Retry-After` and `X-RateLimit-*` headers.   |
+| `REQUEST_RATE_LIMIT_MAX_REQUESTS`   | `600`     | Requests allowed per client IP per window. Best-effort per instance (pair with edge/WAF limits).                                    |
+| `REQUEST_RATE_LIMIT_WINDOW_SECONDS` | `60`      | Rate-limit window length in seconds.                                                                                               |
+| `MAX_REQUEST_BODY_BYTES`            | `4194304` | Maximum request body size in bytes; oversized requests are rejected with `413` before parsing. Set to `0` to disable.               |
+
 ### Identity and storage
 
 | Variable                                                         | Why it matters                                                                                                               |

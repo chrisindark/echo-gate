@@ -1,5 +1,6 @@
 import { AppShell } from '@/components/app-shell';
 import { CookieConsentBanner } from '@/components/cookie-consent-banner';
+import { CorrelationProvider } from '@/components/correlation-provider';
 import { GatedAnalytics } from '@/components/gated-analytics';
 import { ApiKeyProvider } from '@/context/api-key-context';
 import { AuthProvider } from '@/context/auth-context';
@@ -73,6 +74,7 @@ export default function RootLayout({
         />
       </head>
       <body className="h-full flex flex-col bg-background text-foreground">
+        <CorrelationProvider />
         <ThemeProvider>
           <ConsentProvider>
             <AuthProvider>
