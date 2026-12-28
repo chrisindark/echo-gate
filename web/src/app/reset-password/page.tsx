@@ -1,5 +1,6 @@
 'use client';
 
+import { AuthPageFooter } from '@/components/auth-page-footer';
 import { useAuth } from '@/context/auth-context';
 import { Card, Heading, Text } from '@radix-ui/themes';
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock } from 'lucide-react';
@@ -168,6 +169,7 @@ export default function ResetPasswordPage() {
             </form>
           )}
         </Card>
+        <AuthPageFooter />
       </div>
     </div>
   );

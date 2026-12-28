@@ -1,3 +1,4 @@
+import { CookiePreferencesButton } from '@/components/cookie-consent-banner';
 import {
   LandingHeroActions,
   LegacyHashRedirect,
@@ -346,6 +347,15 @@ print(resp.choices[0].message.content)`}</code>
             >
               Sign up
             </Link>
+            <Link
+              href="/privacy"
+              className="hover:text-foreground transition-colors"
+            >
+              Privacy
+            </Link>
+            <CookiePreferencesButton className="hover:text-foreground transition-colors">
+              Cookie Preferences
+            </CookiePreferencesButton>
           </nav>
         </div>
       </footer>
