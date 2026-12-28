@@ -5,8 +5,8 @@ dashboard attribute cost per downstream application without caller tagging.
 New rows are hashed at write time; this fills in history from ``input_text``.
 
 Usage:
-    PYTHON_ENV=local poetry run python -m app.scripts.backfill_prompt_hashes
-    PYTHON_ENV=local poetry run python -m app.scripts.backfill_prompt_hashes \\
+    PYTHON_ENV=development poetry run python -m app.scripts.backfill_prompt_hashes
+    PYTHON_ENV=development poetry run python -m app.scripts.backfill_prompt_hashes \\
         --batch-size 200 [--dry-run]
 
 Rows that cannot be recovered unambiguously (no system message, or an

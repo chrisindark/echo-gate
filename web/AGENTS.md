@@ -82,12 +82,14 @@ poetry run uvicorn app.main:app --port 8000 --reload
 
 ## Rules and caveats
 
-- **API base URL defaults to `http://localhost:8000`** for host-native runs and is
-  configurable via `NEXT_PUBLIC_API_BASE_URL` at build time (see `src/lib/api.ts`;
-  Next.js inlines `NEXT_PUBLIC_*` variables into the client bundle during
-  `next build`, so the value cannot be changed at runtime). The Compose images
-  build with `http://echo-gate:8000` because no host ports are published. See
-  `.env.example`.
+- **API base URL defaults to `http://localhost:8000`** and is configurable via
+  `NEXT_PUBLIC_API_BASE_URL` at build time (see `src/lib/api.ts`; Next.js inlines
+  `NEXT_PUBLIC_*` variables into the client bundle during `next build`, so the
+  value cannot be changed at runtime). Compose publishes the gateway on
+  `127.0.0.1:8000`, so images also default to `http://localhost:8000`; pass
+  `NEXT_PUBLIC_SUPABASE_*` / `NEXT_PUBLIC_APP_URL` build args (or
+  `docker compose --env-file web/.env`) when building the production image with
+  Supabase auth. See `.env.example`.
 - **Models & Providers are backend-driven.** Playground (`/playground`) and Conversations (`/conversations`) load available providers and models dynamically from `GET /api/v1/models` (`src/lib/providers.ts`). Anonymous requests can be restricted to free-tier providers (`ANONYMOUS_ALLOWED_PROVIDERS=groq,openrouter` on the backend).
 - The cache pages (`/admin/cache`, `/admin/explorer`) are admin surfaces and
   require an `X-Admin-Key` configured in Settings, exactly like `/quota`. The

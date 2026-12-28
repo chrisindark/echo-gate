@@ -12,6 +12,8 @@ changes' entry with a `[BREAKING]` marker.
 
 ### Added
 
+- Unified local environment loading: `api/app/__init__.py` loads `api/app/.env.development` before submodules when `PYTHON_ENV=development` (no generic `.env` mixing); `dev.sh` defaults `PYTHON_ENV=development`; Docker Compose dev/prod load the same `.env.development` via `env_file` while overriding only container-network hostnames
+
 - HTTP `HEAD` support on every `GET` route for uptime monitors (same status/headers including `Content-Length`, empty body) via the outer HEAD middleware
 - Retired and deleted the interim dev-only `mcp-bridge/` directory; agentic MCP consumption will move to chain-mcp once its echo-gate contract/release lands (EG-8 follow-up)
 - pgvector hybrid sparse parity (Phase 9.3): Postgres FTS `sparse_document tsvector` (versioned `pg-fts-simple-v1`, GIN index, migration `b1c2d3e4f5a6`) fused with dense branches via RRF (`PGVECTOR_RRF_K`) and calibrated `PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE`; `PGVECTOR_HYBRID_ENABLED=false` falls back to dense-only

@@ -111,12 +111,16 @@ shadow audit loop.
 
 ## Quick Start
 
-Prerequisites: Docker + Compose, Poetry, Node.js 20+, and Ollama if you want
-local models.
+Prerequisites: Docker + Compose. For host-native development you also need
+Poetry, Node.js 20+, and `uv` (for `inference-platform/`); Ollama on `:11434`
+if you want local models.
+
+### Everything in Docker
 
 ```bash
-# 1. Bring up inference, infrastructure, gateway, workers, and the UI.
-#    Runs migrations and mints an admin key; add --no-ui for backend only.
+# 1. Brings up inference (container `echo-gate-inference`), Postgres, Redis,
+#    Qdrant, the gateway, Celery workers, and the UI; runs migrations and mints
+#    an admin key. Add --no-ui for backend only.
 ./setup.sh
 
 # 2. Mint a tenant API key with the admin key printed by setup.sh.
@@ -131,12 +135,25 @@ curl -X POST http://localhost:8000/api/v1/chat/completions \
        "messages":[{"role":"user","content":"Write a prime check in Python."}]}'
 ```
 
-The container-only Compose stack publishes no host ports, so those two calls
-assume a host-native gateway (`./dev.sh`) or your own proxy; inside the stack, run
-them through `docker compose exec echo-gate …` and use container-side URLs.
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers both paths, the hot-reload dev
-stack (`docker-compose.dev.yml`), environment setup, and the admin-key workflow in
-full.
+All published ports are bound to `127.0.0.1` only: gateway `8000`, UI `3000`,
+Postgres `5432`, Redis `6379`, Qdrant `6333`, inference `7997`. Override host
+ports with `GATEWAY_HOST_PORT`, `WEB_HOST_PORT`, `POSTGRES_HOST_PORT`,
+`REDIS_HOST_PORT`, `QDRANT_HOST_PORT`, or `INFERENCE_HOST_PORT`.
+
+Hot-reload development stack (includes a CPU inference service):
+
+```bash
+docker compose -f docker-compose.dev.yml up --build   # UI http://localhost:3000
+```
+
+Host-native development (inference on the host uses Metal/MPS on macOS):
+
+```bash
+./dev.sh    # host inference :7997 + FastAPI :8000 + Next.js :3000
+```
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for both paths, the hot-reload dev
+stack, environment setup, and the admin-key workflow in full.
 
 `CACHE_MODE` defaults to `disabled`; set it to `shadow` to observe the cache
 pipeline, or `active` to serve from it. See

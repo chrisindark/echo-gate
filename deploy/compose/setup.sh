@@ -10,15 +10,18 @@
 #
 # What it does, in order:
 #   1. Ensures the shared Docker network exists.
-#   2. Starts the inference platform (separate compose project), reusing an
-#      existing `inference` container if one is present, and waits for /health
-#      from inside its container — the gateway refuses to start without it.
+#   2. Starts the inference platform (`echo-gate-inference`, a separate compose
+#      project) and waits for /health from inside its container — the gateway
+#      refuses to start without it.
 #   3. Brings up the core (+ ui) profile.
 #   4. Runs Alembic migrations as the table owner (MIGRATION_DATABASE_URL).
 #   5. Creates the first admin key via `python -m app.scripts.create_admin_key create`.
 #
-# No host ports are published: every service is reachable only from another
-# container on the shared network (or via `docker compose exec`).
+# Every published port is loopback-only (127.0.0.1): gateway 8000, UI 3000,
+# Postgres 5432, Redis 6379, Qdrant 6333, inference 7997. Override the host-side
+# ports with GATEWAY_HOST_PORT / WEB_HOST_PORT / POSTGRES_HOST_PORT /
+# REDIS_HOST_PORT / QDRANT_HOST_PORT / INFERENCE_HOST_PORT. Containers on the
+# shared network `echo-gate-net` resolve each other by service name.
 #
 # Everything is idempotent: re-running the script starts what is stopped and
 # creates another admin key (the CLI, by design, has no "exists" check).
@@ -58,25 +61,13 @@ if ! docker network inspect "${SHARED_NETWORK}" >/dev/null 2>&1; then
 fi
 
 echo "==> [2/5] Starting inference platform"
-if docker container inspect inference >/dev/null 2>&1; then
-  echo "    reusing existing container 'inference'"
-  if ! docker network inspect "${SHARED_NETWORK}" --format '{{range .Containers}}{{.Name}} {{end}}' | grep -qw inference; then
-    docker network connect "${SHARED_NETWORK}" inference
-  fi
-  if [[ "$(docker inspect -f '{{.State.Running}}' inference)" != "true" ]]; then
-    docker start inference >/dev/null
-  fi
-  INFERENCE_EXEC=(docker exec -T inference)
-  INFERENCE_LOGS="docker logs -f inference"
-else
-  if [[ ! -f "${INFERENCE_COMPOSE}" ]]; then
-    echo "ERROR: inference compose file not found: ${INFERENCE_COMPOSE}" >&2
-    exit 1
-  fi
-  docker compose -f "${INFERENCE_COMPOSE}" up -d --build
-  INFERENCE_EXEC=(docker compose -f "${INFERENCE_COMPOSE}" exec -T inference)
-  INFERENCE_LOGS="docker compose -f ${INFERENCE_COMPOSE} logs -f inference"
+if [[ ! -f "${INFERENCE_COMPOSE}" ]]; then
+  echo "ERROR: inference compose file not found: ${INFERENCE_COMPOSE}" >&2
+  exit 1
 fi
+docker compose -f "${INFERENCE_COMPOSE}" up -d --build
+INFERENCE_EXEC=(docker compose -f "${INFERENCE_COMPOSE}" exec -T inference)
+INFERENCE_LOGS="docker compose -f ${INFERENCE_COMPOSE} logs -f inference"
 
 echo "    waiting for inference /health inside its container (up to ${INFERENCE_TIMEOUT}s)..."
 deadline=$((SECONDS + INFERENCE_TIMEOUT))
@@ -123,16 +114,16 @@ ${COMPOSE} "${PROFILES[@]}" run --rm \
   echo-gate python -m app.scripts.create_admin_key "${KEY_ARGS[@]}"
 
 echo ""
-echo "Echo Gate is up. No host ports are bound; containers on ${SHARED_NETWORK} can reach:"
-echo "  Gateway   : http://echo-gate:8000   (health: /api/v1/health/deps)"
-echo "  Inference : http://inference:7997"
+echo "Echo Gate is up. All host ports are loopback-only (127.0.0.1)."
+echo "  Gateway   : http://localhost:8000/docs   (health: /api/v1/health/deps)"
+echo "  Inference : http://localhost:7997/health (container: echo-gate-inference)"
 if [[ "${WITH_UI}" == "true" ]]; then
-  echo "  UI        : http://web:3000"
+  echo "  UI        : http://localhost:3000"
 fi
-echo ""
-echo "Host-side health probe (the gateway image has no curl):"
-echo "  docker compose -f ${COMPOSE_FILE} exec -T echo-gate python -c \"import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/deps').read().decode())\""
+echo "  Infra     : postgres localhost:5432, redis localhost:6379, qdrant localhost:6333"
 echo ""
 echo "Save the admin key printed above — it is shown only once."
-echo "Then create a tenant API key from a container on ${SHARED_NETWORK}:"
-echo "  docker compose -f ${COMPOSE_FILE} exec -T echo-gate python -c \"import urllib.request,json; req=urllib.request.Request('http://127.0.0.1:8000/api/v1/admin/api-keys/', data=json.dumps({'name':'local-dev','tenant_id':'acme','user_id':'dev'}).encode(), headers={'Content-Type':'application/json','X-Admin-Key':'<admin key>'}); print(urllib.request.urlopen(req).read().decode())\""
+echo "Then create a tenant API key from the host:"
+echo "  curl -X POST http://localhost:8000/api/v1/admin/api-keys/ \"
+echo "    -H 'Content-Type: application/json' -H 'X-Admin-Key: <admin key>' \"
+echo "    -d '{\"name\":\"local-dev\",\"tenant_id\":\"acme\",\"user_id\":\"dev\"}'"

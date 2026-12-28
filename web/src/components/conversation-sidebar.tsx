@@ -1,5 +1,6 @@
 'use client';
 
+import { AlertDialog, Button } from '@radix-ui/themes';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
@@ -11,7 +12,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, {
+  memo,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { ConversationItem } from '@/lib/conversations';
 import { cn } from '@/lib/utils';
@@ -114,7 +120,7 @@ function groupConversationsByDate(
   return groups.filter((g) => g.items.length > 0);
 }
 
-export function ConversationSidebar({
+export const ConversationSidebar = memo(function ConversationSidebar({
   isOpen,
   onToggle,
   conversations,
@@ -130,6 +136,10 @@ export function ConversationSidebar({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ConversationItem | null>(
+    null
+  );
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Escape closes the overlay drawer, matching native app behavior.
   useEffect(() => {
@@ -164,11 +174,29 @@ export function ConversationSidebar({
     }
   };
 
-  const confirmDelete = async (id: string, e: React.MouseEvent) => {
+  const requestDelete = (conv: ConversationItem, e: React.MouseEvent) => {
     e.stopPropagation();
+    setDeleteError(null);
+    setDeleteTarget(conv);
+  };
+
+  const closeDeleteDialog = (open: boolean) => {
+    if (open || deletingId) return;
+    setDeleteTarget(null);
+    setDeleteError(null);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      setDeletingId(id);
-      await onDeleteConversation(id);
+      setDeleteError(null);
+      setDeletingId(deleteTarget.id);
+      await onDeleteConversation(deleteTarget.id);
+      setDeleteTarget(null);
+    } catch (err: unknown) {
+      setDeleteError(
+        err instanceof Error ? err.message : 'Failed to delete conversation.'
+      );
     } finally {
       setDeletingId(null);
     }
@@ -177,6 +205,7 @@ export function ConversationSidebar({
   const grouped = groupConversationsByDate(conversations, mountedTime);
 
   return (
+    <>
     <AnimatePresence>
       {isOpen && (
         <>
@@ -326,7 +355,7 @@ export function ConversationSidebar({
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
                             <button
-                              onClick={(e) => confirmDelete(conv.id, e)}
+                              onClick={(e) => requestDelete(conv, e)}
                               disabled={isDeleting}
                               className="p-1.5 text-muted-foreground hover:text-destructive rounded hover:bg-background/80 cursor-pointer"
                               title="Delete"
@@ -346,5 +375,48 @@ export function ConversationSidebar({
         </>
       )}
     </AnimatePresence>
+
+    <AlertDialog.Root
+      open={deleteTarget !== null}
+      onOpenChange={closeDeleteDialog}
+    >
+      <AlertDialog.Content maxWidth="420px">
+        <AlertDialog.Title>Delete conversation?</AlertDialog.Title>
+        <AlertDialog.Description size="2">
+          &ldquo;{deleteTarget?.title || 'New Conversation'}&rdquo; and all of
+          its messages will be permanently deleted. This cannot be undone.
+        </AlertDialog.Description>
+        {deleteError && (
+          <p className="mt-3 text-xs text-destructive">{deleteError}</p>
+        )}
+        <div className="mt-4 flex justify-end gap-3">
+          <AlertDialog.Cancel>
+            <Button
+              variant="soft"
+              color="gray"
+              disabled={Boolean(deletingId)}
+              className="cursor-pointer"
+            >
+              Cancel
+            </Button>
+          </AlertDialog.Cancel>
+          <AlertDialog.Action>
+            <Button
+              variant="solid"
+              color="red"
+              disabled={Boolean(deletingId)}
+              className="cursor-pointer"
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDelete();
+              }}
+            >
+              {deletingId ? 'Deleting…' : 'Delete'}
+            </Button>
+          </AlertDialog.Action>
+        </div>
+      </AlertDialog.Content>
+    </AlertDialog.Root>
+    </>
   );
-}
+});

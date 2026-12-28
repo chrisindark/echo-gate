@@ -65,7 +65,7 @@ def shutdown_worker(**kwargs):
 from app.core.database import reload_db_engine
 from app.core.env import load_app_env
 
-PYTHON_ENV = os.getenv("PYTHON_ENV", "local")
+PYTHON_ENV = os.getenv("PYTHON_ENV", "development")
 load_app_env(PYTHON_ENV)
 reload_db_engine()
 

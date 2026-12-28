@@ -66,3 +66,50 @@ class TestWipeQdrantSafety(unittest.IsolatedAsyncioTestCase):
         with patch("builtins.input", side_effect=KeyboardInterrupt):
             exit_code = await wipe_qdrant_main([])
             self.assertEqual(exit_code, 1)
+
+
+def test_local_env_file_is_exclusive_and_does_not_read_generic_env(
+    monkeypatch, tmp_path
+):
+    import os
+
+    from app.core import env as env_module
+
+    app_dir = tmp_path / "api" / "app"
+    core_dir = app_dir / "core"
+    core_dir.mkdir(parents=True)
+    (app_dir / ".env.development").write_text(
+        "ECHO_GATE_ENV_TEST_LOCAL=development-only\n", encoding="utf-8"
+    )
+    (app_dir / ".env").write_text(
+        "ECHO_GATE_ENV_TEST_GENERIC=generic-value\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(env_module, "__file__", str(core_dir / "env.py"))
+    monkeypatch.delenv("ECHO_GATE_ENV_TEST_LOCAL", raising=False)
+    monkeypatch.delenv("ECHO_GATE_ENV_TEST_GENERIC", raising=False)
+
+    loaded = env_module.load_app_env("development")
+
+    assert loaded == app_dir / ".env.development"
+    assert os.environ["ECHO_GATE_ENV_TEST_LOCAL"] == "development-only"
+    assert "ECHO_GATE_ENV_TEST_GENERIC" not in os.environ
+
+
+def test_repo_root_dot_env_local_is_supported(monkeypatch, tmp_path):
+    import os
+
+    from app.core import env as env_module
+
+    app_dir = tmp_path / "api" / "app"
+    core_dir = app_dir / "core"
+    core_dir.mkdir(parents=True)
+    (tmp_path / ".env.development").write_text(
+        "ECHO_GATE_ROOT_ENV_TEST=root-development\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(env_module, "__file__", str(core_dir / "env.py"))
+    monkeypatch.delenv("ECHO_GATE_ROOT_ENV_TEST", raising=False)
+
+    loaded = env_module.load_app_env("development")
+
+    assert loaded == tmp_path / ".env.development"
+    assert os.environ["ECHO_GATE_ROOT_ENV_TEST"] == "root-development"

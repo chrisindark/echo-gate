@@ -131,7 +131,9 @@ class Config:
             or self._read_pyproject_version()
             or "0.1.0"
         )
-        self.PYTHON_ENV = os.getenv("PYTHON_ENV", "local").strip().lower() or "local"
+        self.PYTHON_ENV = (
+            os.getenv("PYTHON_ENV", "development").strip().lower() or "development"
+        )
 
         # CORS & Security
         raw_cors = os.getenv("CORS_ORIGINS", "").strip()

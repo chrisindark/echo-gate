@@ -12,15 +12,25 @@ variables matter operationally.
 Copy the example and edit it:
 
 ```bash
-cp api/app/.env.example api/app/.env.local
+cp api/app/.env.example api/app/.env.development
 ```
 
 ## How configuration is loaded
 
-1. `api/app/main.py` reads `PYTHON_ENV` (default `local`) and, if
-   `api/app/.env.<PYTHON_ENV>` exists, loads it with `python-dotenv`. It then calls
-   `load_dotenv()` for a generic `.env` search.
-2. `api/app/core/config.py` instantiates a single module-level `config` object that
+1. `api/app/__init__.py` reads `PYTHON_ENV` (default `development`) and loads the
+   environment file **before** any application submodule imports, so module-level
+   constants and the config singleton all see it. Resolution is one file per
+   environment: `api/app/.env.<PYTHON_ENV>` (or repo-root `.env.<PYTHON_ENV>`);
+   only when that file is absent does it fall back to `api/app/.env` / repo-root
+   `.env`. `test` never falls back to a developer env file.
+2. For local development (`PYTHON_ENV=development`), `api/app/.env.development` is the single
+   source of truth: host-native `uvicorn`/`dev.sh` and the Docker dev stack
+   (`docker-compose.dev.yml`) load the same file. Compose injects it via
+   `env_file` and overrides only container-network hostnames (`DATABASE_URL`,
+   `REDIS_URL`, `QDRANT_URL`, `INFERENCE_BASE_URL`, Celery URLs) in
+   `environment`; provider keys, model settings, cache flags, and feature toggles
+   come from `.env.development`.
+3. `api/app/core/config.py` instantiates a single module-level `config` object that
    reads from the environment. `config.load()` is called again in the FastAPI
    lifespan, so env-file values are in effect at startup. The Celery app
    (`api/app/worker/celery_app.py`) performs the same env-file load.

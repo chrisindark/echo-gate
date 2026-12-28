@@ -4,7 +4,9 @@
 
 - Python **3.11+** and [Poetry](https://python-poetry.org/)
 - Node.js 20+ (for `web/`)
-- Docker + Docker Compose (Postgres, Redis, Qdrant)
+- [`uv`](https://docs.astral.sh/uv/) for the host-native `inference-platform/`
+  environment
+- Docker + Docker Compose (Postgres, Redis, Qdrant, and both Docker workflows)
 - Ollama on `:11434` if you use local models or the default intent classifier /
   embedding setup
 
@@ -12,9 +14,11 @@
 
 ```bash
 # 1. Environment file
-cp api/app/.env.example api/app/.env.local       # then edit keys/URLs
+cp api/app/.env.example api/app/.env.development       # then edit keys/URLs
 
-# 2. Infrastructure (Postgres, Redis, Qdrant) — no host ports are published
+# 2. Infrastructure (Postgres, Redis, Qdrant) — loopback-only host ports
+#    127.0.0.1:5432 / 6379 / 6333 (override with POSTGRES_HOST_PORT,
+#    REDIS_HOST_PORT, QDRANT_HOST_PORT if another app needs the defaults)
 docker network inspect echo-gate-net >/dev/null 2>&1 || docker network create echo-gate-net
 docker compose --profile core -f deploy/compose/docker-compose.yml up -d postgres redis qdrant
 
@@ -24,15 +28,19 @@ poetry install
 # 4. Schema (creates tables, the app role, and RLS policies) via the OWNER creds
 poetry run alembic upgrade head
 
-# 5. Create an API key (after the API is running; host-native gateway)
+# 5. Inference for host-native API runs (see "Shared inference platform" below):
+(cd inference-platform && uv sync && ./dev/serve.sh)   # :7997, or use ./dev.sh
+
+# 6. Create an API key (after the API is running; host-native gateway)
 curl -X POST http://localhost:8000/api/v1/admin/api-keys/ \
   -H "Content-Type: application/json" \
   -d '{"name": "local-dev", "tenant_id": "acme", "user_id": "dev"}'
 ```
 
-For the container-only stack, run the same request from inside the gateway
-container (`docker compose exec -T echo-gate python -c "...urllib.request..."`)
-against `http://127.0.0.1:8000`, as printed by `setup.sh`.
+For the all-Docker stack, `./setup.sh` brings everything up (including the
+`echo-gate-inference` container) and prints the admin key; the gateway and UI
+are then reachable from the host at `http://localhost:8000` and
+`http://localhost:3000` because all published ports are loopback-only.
 
 Remember: the cache is off by default (`CACHE_MODE` derives to `disabled` when it
 is unset and no `USE_*` flag is `"true"`). Set `CACHE_MODE=active` plus
@@ -45,11 +53,19 @@ while every request is still answered by the provider. See
 ## Running
 
 ```bash
-# API only
-poetry run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+# API only (PYTHON_ENV=development loads api/app/.env.development before imports)
+PYTHON_ENV=development poetry run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
-# API + UI together
+# API + UI together (dev.sh defaults PYTHON_ENV=development and uses the same file).
+# Inference runs on the host via `uv` by default so macOS uses Metal (MPS).
 ./dev.sh
+
+# Use the containerized inference server instead (container: echo-gate-inference,
+# CPU-only on macOS; exposes 127.0.0.1:7997):
+./dev.sh --docker-inference          # or DEV_INFERENCE=docker ./dev.sh
+
+# If an inference engine is already healthy at :7997 (host or container), dev.sh
+# reuses it instead of starting another process.
 
 # Celery worker
 poetry run celery -A app.worker.celery_app worker --loglevel=info
@@ -63,7 +79,8 @@ cd web && npm install && npm run dev   # http://localhost:3000
 ```
 
 Interactive API docs: `http://localhost:8000/docs` for host-native runs, or
-`http://echo-gate:8000/docs` from another container on `echo-gate-net`.
+`http://echo-gate:8000/docs` from another container on the stack's network
+(`echo-gate-net` in production, `echo-gate-dev-net` in development).
 
 ### Shared inference platform (required)
 
@@ -79,21 +96,24 @@ uv sync                             # own dependency root (uv, not the gateway's
 ./dev/serve.sh                      # http://localhost:7997, runs on the host
 ```
 
-Deploying it elsewhere (the contract is identical; only `INFERENCE_BASE_URL`
-changes on the consumer side):
+Deploying it as a container (`echo-gate-inference`, CPU-only native server):
 
 ```bash
-docker build -t inference-platform:local .            # CPU-only native server
 docker network inspect echo-gate-net >/dev/null 2>&1 || docker network create echo-gate-net
-docker compose -f deploy/compose/inference-native.yml up -d --build
-helm template deploy/helm/inference-platform          # render the Kubernetes chart
+docker compose -f inference-platform/deploy/compose/inference-native.yml up -d --build
+# container: echo-gate-inference, volume: inference-models, host port: 127.0.0.1:7997
+docker compose -f inference-platform/deploy/compose/inference-native.yml logs -f inference
+helm template inference-platform/deploy/helm/inference-platform   # Kubernetes chart
 ```
 
-Then set `INFERENCE_BASE_URL=http://localhost:7997` in `api/app/.env.local`
-(`http://host.docker.internal:7997` if the API runs in a container and the engine
-on the host). In the container-only Compose stack the gateway uses
-`http://inference:7997` over `echo-gate-net` by default. `dev.sh` starts the
-engine, the API, and the UI together.
+Then set `INFERENCE_BASE_URL=http://localhost:7997` in `api/app/.env.development`
+for a host-native gateway talking to either the host process or the
+loopback-published container (`http://host.docker.internal:7997` if the API runs
+in a container and the engine is on the host). In the production Compose stack
+the gateway uses `http://inference:7997` over `echo-gate-net`; the development
+Compose stack includes its own `inference` service (container
+`echo-gate-dev-inference`) on `echo-gate-dev-net` at the same address. `dev.sh`
+starts and reuses the engine, API, and UI together on the host.
 
 Run it natively rather than in a container on macOS: a Linux container has no
 Metal, so containerizing forfeits the GPU for the small models. `evals/check.py`
@@ -107,44 +127,62 @@ INFERENCE_BASE_URL=http://localhost:7997 uv run --project inference-platform \
 
 ### Docker Environments: Development vs Production
 
-Echo Gate provides dedicated Docker configurations for local development (with hot reload) and production. Both publish **no host ports**: services listen only on the shared `echo-gate-net` network and resolve each other by service name. Use `docker compose exec` for host-side checks. Run one stack at a time — dev and prod use the same service aliases on that network:
+Echo Gate provides dedicated Docker configurations for local development (with hot reload) and production. Every published port is bound to loopback (`127.0.0.1`, overridable with `GATEWAY_HOST_PORT` 8000, `WEB_HOST_PORT` 3000, `POSTGRES_HOST_PORT` 5432, `REDIS_HOST_PORT` 6379, `QDRANT_HOST_PORT` 6333, `INFERENCE_HOST_PORT` 7997) so the browser, host-native uvicorn/Alembic, and tests can reach the stack at `localhost` without exposing ports externally. The development stack is self-contained and includes a CPU `inference` service (`echo-gate-dev-inference`); the production stack keeps the shared inference platform as a separate compose project (`echo-gate-inference` on `echo-gate-net`). Development uses the project-scoped `echo-gate-dev-net`, so the two setups never share service aliases. Because both stacks default to the same loopback ports, run one stack at a time unless you override the host ports:
 
 | Target          | Compose File                                                  | Backend Dockerfile | Web Dockerfile       | Features                                                                                                                                                                                      |
 | --------------- | ------------------------------------------------------------- | ------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Development** | `docker-compose.dev.yml`                                      | `Dockerfile.dev`   | `web/Dockerfile.dev` | Host directory bind mounts, `uvicorn --reload`, `watchfiles` auto-restarting Celery on `.py` edits, Next.js Fast Refresh HMR, isolated data volumes (`postgres_dev_data`, `qdrant_dev_data`). |
+| **Development** | `docker-compose.dev.yml`                                      | `Dockerfile.dev`   | `web/Dockerfile.dev` | Includes CPU `inference`, Postgres, Redis, Qdrant, gateway, Celery, and UI. Host bind mounts, `uvicorn --reload`, `watchfiles` restarting Celery, Next.js Fast Refresh, isolated volumes (`postgres_dev_data`, `qdrant_dev_data`, `inference_dev_models`). |
 | **Production**  | `docker-compose.yml` (or `deploy/compose/docker-compose.yml`) | `Dockerfile`       | `web/Dockerfile`     | Multi-stage slim builds, baked-in artifacts, no dev tools, standard `celery` and `uvicorn` production commands.                                                                               |
 
 #### Running the Development Environment (Hot Reload)
 
 ```bash
-# Shared network (once; setup.sh does this for the production stack)
-docker network inspect echo-gate-net >/dev/null 2>&1 || docker network create echo-gate-net
-
-# Start all services with live reload
+# The dev network `echo-gate-dev-net` is created automatically by Compose.
+# Starts inference, infra, gateway, Celery workers, and UI with live reload.
 docker compose -f docker-compose.dev.yml up --build
+# Open http://localhost:3000 (UI) and http://localhost:8000/docs (gateway).
 
-# Run database migrations in dev
-docker compose -f docker-compose.dev.yml run --rm \
-  -e "MIGRATION_DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/echo_gate" \
-  echo-gate alembic upgrade head
+# Run database migrations in dev (container env already points at the postgres service).
+docker compose -f docker-compose.dev.yml run --rm echo-gate alembic upgrade head
 ```
 
-- Postgres-backed tests skip when run from the host because no database port is
-  published; run them where `echo-gate-net` is reachable for full coverage.
+First build of the inference image downloads the CPU PyTorch/Transformers stack
+(~2 GB); the model weights are cached in `inference_dev_models` on first start.
+On Apple Silicon, host-native inference (`./dev.sh`) is faster because the CPU
+container cannot use Metal.
+
+- Postgres-backed tests can run from the host against `localhost:5432` while the
+  stack's Postgres is up (the loopback-bound port; override with
+  `POSTGRES_HOST_PORT` if needed) and migrations have been applied.
 - Any change to `api/` on your host instantly reloads FastAPI (`uvicorn --reload`).
 - Any `.py` change automatically restarts the Celery worker process via `watchfiles`.
 - Any edit to `web/` immediately updates the frontend in the browser via Next.js Fast Refresh.
 - You can also run with native Docker Compose Watch: `docker compose -f docker-compose.dev.yml watch`.
+- **Shared local env:** host-native `uvicorn`/`dev.sh` and the Docker dev stack both
+  use `api/app/.env.development` (`PYTHON_ENV=development`). The dev compose bind-mounts
+  `api/` (including `api/app/.env.development`) and loads it through `env_file`; only
+  container-network hostnames are overridden in compose `environment`. No second
+  `.env` copy is needed for the container. Production compose reads, in order,
+  `deploy/compose/.env`, `api/app/.env`, then `api/app/.env.development` when present
+  (later file wins), while keeping its service-hostname overrides.
 
 #### Running Production Compose
 
 ```bash
-# Using deploy/compose/setup.sh (brings up inference engine, migrations, and creates admin key)
-cd deploy/compose && ./setup.sh
+# Full bring-up: starts `echo-gate-inference` (separate compose project), then
+# infra + gateway + workers + UI, runs migrations, and creates an admin key.
+./setup.sh
 
-# Or directly with Docker Compose
+# Or directly with Docker Compose (start inference first; see above)
 docker compose --profile core --profile ui up -d --build
 ```
+
+The gateway is published on `127.0.0.1:8000` and the UI on `127.0.0.1:3000`.
+The web image bakes `NEXT_PUBLIC_*` variables at build time; pass Supabase values
+with `docker compose --env-file web/.env --profile ui --profile core up -d --build`
+(or export them) so the image includes your auth configuration. The browser calls
+the gateway at `http://localhost:8000` by default; override
+`NEXT_PUBLIC_API_BASE_URL` (and rebuild the web image) for another origin.
 
 ### Container image
 
@@ -268,13 +306,13 @@ vectors, so they stay valid across the swap (and expire on their own schedule).
 
 | Script                                      | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api/app/scripts/create_admin_key.py`       | **The only way to mint an admin API key.** Subcommands `create --name --scopes [--expires-in-days]`, `list`, `revoke --id`. Prints the plaintext (`ega_...`) once. Run with `PYTHON_ENV=local`.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `api/app/scripts/create_admin_key.py`       | **The only way to mint an admin API key.** Subcommands `create --name --scopes [--expires-in-days]`, `list`, `revoke --id`. Prints the plaintext (`ega_...`) once. Run with `PYTHON_ENV=development`.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `api/app/scripts/run_tests.py`              | Sends the `TEST_DATASET` prompts to the gateway and writes `run_test_results.csv`. Env: `ECHO_GATE_URL`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `api/app/scripts/seed_prompts.py`           | Seeds prompts and checks cache-threshold behavior; writes `send_prompt_results.csv`. Env: `ECHO_GATE_URL`, `ECHO_GATE_RESULTS_CSV`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `api/app/scripts/migrate_embeddings.py`     | Re-embeds points between collections (`QDRANT_COLLECTION_NAME` → `<source>_v2`) through the inference engine. Flags: `--source`, `--target`, `--write`, `--dry-run`, `--batch-size`, `--limit`, `--min-retention-value`. See [Embedding model upgrades](#embedding-model-upgrades).                                                                                                                                                                                                                                                                                                                                                      |
 | `tests/datasets/prompt_dataset.py`          | The labelled prompt dataset (canonical id + `expected_match`) used by the runners. `api/app/scripts/test_dataset.py` re-exports it for legacy imports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `api/app/scripts/calibrate_reranker.py`     | Sweeps acceptance thresholds and writes `reranker_calibration.{csv,json}` with precision/recall/F1 and a recommended threshold. `--source static` (default) replays `TEST_DATASET` through `RerankerService` offline (no Redis/Qdrant/API, needs the inference engine); `--source audit` reads live `cache_evaluations` ground truth through `task_db_session` (system RLS, no inference engine) and adds a per-intent conformal recommendation matching `calibrate_intent_thresholds`. Flags: `--limit`, `--max-candidates`, `--scoring-mode`, `--score-source`, `--intent`, `--model`, `--alpha`, `--moderate-alpha`, `--min-samples`. |
-| `api/app/scripts/inspect_semantic_cache.py` | Read-only report over `gateway_requests.score_breakdown` (offline sweeps cannot exercise the intent/metadata factors). Flags near-boundary rejections: candidates whose `base_score` cleared the intent's high threshold but whose bounded factors dropped the final score below it, with per-field `metadata_comparisons`. Flags: `--limit`, `--boundary-margin`, `--json`. Run with `PYTHON_ENV=local` so the DB URL is loaded.                                                                                                                                                                                                        |
+| `api/app/scripts/inspect_semantic_cache.py` | Read-only report over `gateway_requests.score_breakdown` (offline sweeps cannot exercise the intent/metadata factors). Flags near-boundary rejections: candidates whose `base_score` cleared the intent's high threshold but whose bounded factors dropped the final score below it, with per-field `metadata_comparisons`. Flags: `--limit`, `--boundary-margin`, `--json`. Run with `PYTHON_ENV=development` so the DB URL is loaded.                                                                                                                                                                                                        |
 | `api/app/scripts/create_qdrant.py`          | Re-initializes the Qdrant collection via the DI container.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `api/app/scripts/check_qdrant.py`           | Scrolls the first 5 points to inspect scope/tenant/user.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `api/app/scripts/wipe_qdrant.py`            | Drops the `embeddings_multivector` collection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |

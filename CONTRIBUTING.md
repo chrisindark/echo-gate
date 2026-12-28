@@ -13,7 +13,7 @@ README quickstart. Short version:
 ```bash
 docker compose --profile core -f deploy/compose/docker-compose.yml up -d qdrant redis postgres
 poetry install
-cp api/app/.env.example api/app/.env.local        # then fill in provider keys
+cp api/app/.env.example api/app/.env.development        # then fill in provider keys
 poetry run alembic upgrade head
 poetry run uvicorn app.main:app --port 8000 --reload
 poetry run pytest                         # full suite; no live infra needed

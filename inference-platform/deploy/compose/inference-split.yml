@@ -13,11 +13,15 @@
 #   docker network create echo-gate-net   # once, if it does not exist
 #   docker compose -f inference-split.yml --env-file ../.env up -d
 #
-# Consumers on the same Docker network use the service names (no host ports
-# are published):
+# Consumers on the same Docker network use the service names; each port is also
+# bound to 127.0.0.1 on the host for host-native gateways (override with
+# INFERENCE_EMBED_HOST_PORT / INFERENCE_RERANK_HOST_PORT /
+# INFERENCE_CLASSIFY_HOST_PORT):
 #   INFERENCE_EMBED_URL=http://inference-embed:7997
 #   INFERENCE_RERANK_URL=http://inference-rerank:7998
 #   INFERENCE_NLI_URL=http://inference-classify:7999
+
+name: echo-gate-inference-split
 
 services:
   # ---------------------------------------------------------------------------
@@ -28,8 +32,8 @@ services:
     restart: unless-stopped
     networks:
       - echo-gate-net
-    expose:
-      - "7997"
+    ports:
+      - "127.0.0.1:${INFERENCE_EMBED_HOST_PORT:-7997}:7997"
     command:
       - infinity_emb
       - --port
@@ -63,8 +67,8 @@ services:
     restart: unless-stopped
     networks:
       - echo-gate-net
-    expose:
-      - "7998"
+    ports:
+      - "127.0.0.1:${INFERENCE_RERANK_HOST_PORT:-7998}:7998"
     command:
       - infinity_emb
       - --port
@@ -108,8 +112,8 @@ services:
     restart: unless-stopped
     networks:
       - echo-gate-net
-    expose:
-      - "7999"
+    ports:
+      - "127.0.0.1:${INFERENCE_CLASSIFY_HOST_PORT:-7999}:7999"
     command:
       - infinity_emb
       - --port
@@ -137,7 +141,9 @@ services:
 
 networks:
   echo-gate-net:
+    name: ${ECHO_GATE_NETWORK:-echo-gate-net}
     external: true
 
 volumes:
   inference_hf_cache:
+    name: ${INFERENCE_HF_CACHE_VOLUME:-inference_hf_cache}

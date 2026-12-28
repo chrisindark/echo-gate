@@ -29,4 +29,5 @@ sqlite3.db-wal
 
 # Environment variables
 .env
+.env.development
 .env.local

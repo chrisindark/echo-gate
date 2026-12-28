@@ -13,7 +13,7 @@ and is configurable via `NEXT_PUBLIC_API_BASE_URL` (see below).
 
    ```bash
    poetry run uvicorn app.main:app --port 8000 --reload
-   # or start backend + UI together with ./dev.sh
+   # or start host inference + backend + UI together with ./dev.sh
    ```
 
 2. Install and run the UI:
@@ -24,6 +24,23 @@ and is configurable via `NEXT_PUBLIC_API_BASE_URL` (see below).
    ```
 
 3. Open [http://localhost:3000](http://localhost:3000).
+
+To run the whole stack in Docker instead:
+
+```bash
+# from the repo root — full hot-reload stack including inference
+docker compose -f docker-compose.dev.yml up --build   # UI http://localhost:3000
+
+# production build of just the UI (gateway published on 127.0.0.1:8000)
+docker build -t echo-gate-web:local \
+  --build-arg NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 web/
+docker run --rm -p 127.0.0.1:3000:3000 echo-gate-web:local
+```
+
+Production Compose builds the web image with the browser-facing gateway URL
+(`http://localhost:8000` by default). Supabase auth values are build-time inputs;
+pass them with `docker compose --env-file web/.env ...` or shell env when
+building that image.
 
 ## Pages
 
@@ -56,12 +73,14 @@ npm run lint    # eslint
 
 ## Notes
 
-- **API base URL** defaults to `http://localhost:8000` for host-native runs and is
-  configurable via `NEXT_PUBLIC_API_BASE_URL` at build time (`src/lib/api.ts`;
-  Next.js inlines `NEXT_PUBLIC_*` variables into the client bundle during
-  `next build`, so the value cannot be changed at runtime). Copy `.env.example`
-  to `.env.local` to override it in development. The Compose images build with
-  `http://echo-gate:8000` because no host ports are published.
+- **API base URL** defaults to `http://localhost:8000` and is configurable via
+  `NEXT_PUBLIC_API_BASE_URL` at build time (`src/lib/api.ts`; Next.js inlines
+  `NEXT_PUBLIC_*` variables into the client bundle during `next build`, so the
+  value cannot be changed at runtime). Copy `.env.example` to `.env.local` to
+  override it in development. Compose publishes the gateway on `127.0.0.1:8000`,
+  so the production image also defaults to `http://localhost:8000`; local `.env`
+  files are excluded from Docker build contexts, so pass Supabase values as
+  build args (`docker compose --env-file web/.env ...`).
 - The model and provider selectors in `/playground` and `/conversations` are driven
   dynamically by `GET /api/v1/models` (`src/lib/providers.ts`), reflecting the
   backend's `DynamicModelRegistry`, configured provider keys, and anonymous access

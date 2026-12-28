@@ -128,7 +128,7 @@ logger = logging.getLogger(__name__)
 from app.core.database import reload_db_engine  # noqa: E402
 from app.core.env import load_app_env  # noqa: E402
 
-PYTHON_ENV = os.getenv("PYTHON_ENV", "local")
+PYTHON_ENV = os.getenv("PYTHON_ENV", "development")
 load_app_env(PYTHON_ENV)
 
 
@@ -302,7 +302,7 @@ if _feature_registry.is_enabled("billing"):
     app.include_router(billing_router)
 
 # Mount interactive coverage report in local development
-if PYTHON_ENV == "local":
+if PYTHON_ENV == "development":
     from fastapi.responses import HTMLResponse
     from fastapi.staticfiles import StaticFiles
 

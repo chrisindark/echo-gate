@@ -3,15 +3,20 @@
 #   docker network create echo-gate-net   # once, if it does not exist
 #   docker compose -f deploy/compose/inference-native.yml up -d --build
 #
-# No host ports are published; consumers on `echo-gate-net` use
-# http://inference:7997.
+# Creates the container `echo-gate-inference` on the external `echo-gate-net`
+# network (override with ECHO_GATE_NETWORK). Consumers on that network use
+# http://inference:7997; the port is also bound to 127.0.0.1:7997 on the host
+# (override with INFERENCE_HOST_PORT) for host-native gateways and tools.
 #
 # For a GPU host use inference.yml (Infinity, single container) or
 # inference-split.yml (one container per role pool) instead. All three serve the
 # same contract on 7997, so a consumer only ever changes INFERENCE_BASE_URL.
 
+name: echo-gate-inference
+
 services:
   inference:
+    container_name: echo-gate-inference
     build:
       context: ../..
       dockerfile: Dockerfile
@@ -23,8 +28,8 @@ services:
     image: inference-platform:${INFERENCE_TAG:-local}
     networks:
       - echo-gate-net
-    expose:
-      - "7997"
+    ports:
+      - "127.0.0.1:${INFERENCE_HOST_PORT:-7997}:7997"
     environment:
       INFERENCE_HOST: 0.0.0.0
       INFERENCE_PORT: 7997
@@ -50,7 +55,9 @@ services:
 
 networks:
   echo-gate-net:
+    name: ${ECHO_GATE_NETWORK:-echo-gate-net}
     external: true
 
 volumes:
   inference-models:
+    name: ${INFERENCE_MODELS_VOLUME:-inference-models}

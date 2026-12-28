@@ -11,23 +11,26 @@
 #   docker network create echo-gate-net   # once, if it does not exist
 #   docker compose -f inference.yml --env-file .env up -d
 #
-# No host ports are published; consumers on `echo-gate-net` use
-# http://inference:7997.
+# Container `echo-gate-inference-infinity` joins `echo-gate-net` (override with
+# ECHO_GATE_NETWORK); consumers on that network use http://inference:7997. The
+# port is also bound to 127.0.0.1:7997 on the host (override with
+# INFERENCE_HOST_PORT).
 #
 # Verify arm64 availability before running this on Apple Silicon — an amd64-only
 # image runs under Rosetta and is 2-3x slower for numeric work:
 #   docker buildx imagetools inspect michaelfeil/infinity:latest
 
+name: echo-gate-inference-infinity
+
 services:
   inference:
+    container_name: echo-gate-inference-infinity
     image: michaelfeil/infinity:0.0.76
     restart: unless-stopped
     networks:
       - echo-gate-net
-    # Container-only: no host port is bound. Consumers on the same Docker
-    # network reach this service as http://inference:7997.
-    expose:
-      - "7997"
+    ports:
+      - "127.0.0.1:${INFERENCE_HOST_PORT:-7997}:7997"
     command:
       - infinity_emb
       - --port
@@ -84,7 +87,9 @@ services:
 
 networks:
   echo-gate-net:
+    name: ${ECHO_GATE_NETWORK:-echo-gate-net}
     external: true
 
 volumes:
   inference_hf_cache:
+    name: ${INFERENCE_HF_CACHE_VOLUME:-inference_hf_cache}
