@@ -237,7 +237,7 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false);
   const [quota, setQuota] = useState<CallerQuota | null>(null);
   const { apiKey, isSettingsOpen, setIsSettingsOpen } = useApiKey();
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, isLoading: authLoading } = useAuth();
   const {
     providers,
     modelsByProvider,
@@ -524,22 +524,24 @@ export default function ChatPage() {
   // endpoint so caching (Redis/Qdrant) and the LLM provider path apply exactly
   // as they do for a manually typed turn.
   useEffect(() => {
+    if (authLoading) return;
     let cancelled = false;
 
-    const loadInitialState = async () => {
+    const loadConversationsList = async () => {
       setLoadingConversations(true);
       try {
         const list = await fetchConversations(apiKey, accessToken);
         if (!cancelled) setConversations(list);
       } catch (err) {
         console.error('Failed to load initial conversations:', err);
+      } finally {
+        // Stop the sidebar spinner as soon as the list settles; restoring the
+        // active thread below runs concurrently and must not hold it open.
+        if (!cancelled) setLoadingConversations(false);
       }
+    };
 
-      if (cancelled) {
-        setLoadingConversations(false);
-        return;
-      }
-
+    const restoreRoute = async (listPromise: Promise<void>) => {
       try {
         const params = new URLSearchParams(window.location.search);
         const convParam = params.get('c');
@@ -557,6 +559,10 @@ export default function ChatPage() {
         ) {
           handoffHandledRef.current = true;
           const payload = takeChatHandoff();
+          // Let the list land first so the new thread prepends to the loaded
+          // history instead of racing it.
+          await listPromise;
+          if (cancelled) return;
           if (payload) {
             setSelectedProvider(payload.provider ?? '');
             setSelectedModel(payload.model ?? '');
@@ -599,18 +605,21 @@ export default function ChatPage() {
         }
       } catch (err) {
         console.error('Failed to load initial conversation state:', err);
-      } finally {
-        if (!cancelled) setLoadingConversations(false);
       }
     };
 
-    void loadInitialState();
+    const listPromise = loadConversationsList();
+    void Promise.allSettled([listPromise, restoreRoute(listPromise)]);
     return () => {
       cancelled = true;
     };
-  }, [apiKey, accessToken, selectConversation, loadHash]);
+  }, [authLoading, apiKey, accessToken, selectConversation, loadHash]);
 
-  const handleNewConversation = () => {
+  const handleToggleConversationSidebar = useCallback(() => {
+    setIsConversationSidebarOpen((prev) => !prev);
+  }, []);
+
+  const handleNewConversation = useCallback(() => {
     if (loading && abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
@@ -622,30 +631,33 @@ export default function ChatPage() {
     setEditingDraft('');
     setEditError(null);
     window.history.replaceState({}, '', '/conversations');
-  };
+  }, [loading]);
 
-  const handleDeleteConversation = async (conversationId: string) => {
-    await deleteConversation(conversationId, apiKey, accessToken);
-    setConversations((prev) => prev.filter((c) => c.id !== conversationId));
-    if (activeConversationId === conversationId) {
-      handleNewConversation();
-    }
-  };
+  const handleDeleteConversation = useCallback(
+    async (conversationId: string) => {
+      await deleteConversation(conversationId, apiKey, accessToken);
+      setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+      if (activeConversationId === conversationId) {
+        handleNewConversation();
+      }
+    },
+    [apiKey, accessToken, activeConversationId, handleNewConversation]
+  );
 
-  const handleRenameConversation = async (
-    conversationId: string,
-    newTitle: string
-  ) => {
-    const updated = await updateConversationTitle(
-      conversationId,
-      newTitle,
-      apiKey,
-      accessToken
-    );
-    setConversations((prev) =>
-      prev.map((c) => (c.id === conversationId ? updated : c))
-    );
-  };
+  const handleRenameConversation = useCallback(
+    async (conversationId: string, newTitle: string) => {
+      const updated = await updateConversationTitle(
+        conversationId,
+        newTitle,
+        apiKey,
+        accessToken
+      );
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? updated : c))
+      );
+    },
+    [apiKey, accessToken]
+  );
 
   const handleStopStreaming = () => {
     if (abortControllerRef.current) {
@@ -942,99 +954,138 @@ export default function ChatPage() {
         let latestCacheInfo: CacheInfoType | null = null;
         let latestCacheStatus = cacheHeader;
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+        // Coalesce high-frequency SSE chunks into one React update (and one
+        // layout/scroll pass) per animation frame so large streams stay smooth.
+        let pendingStreamFrame: number | null = null;
+        let pendingStreamSnapshot: {
+          content: string;
+          reasoningContent: string;
+          cacheStatus: string | null;
+          cacheInfo: CacheInfoType | null;
+          routing: RoutingDiagnostics | null;
+        } | null = null;
 
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
+        const flushStreamUpdate = () => {
+          pendingStreamFrame = null;
+          const snapshot = pendingStreamSnapshot;
+          pendingStreamSnapshot = null;
+          if (!snapshot) return;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    content: snapshot.content,
+                    reasoningContent: snapshot.reasoningContent,
+                    cacheStatus: snapshot.cacheStatus,
+                    cacheInfo: snapshot.cacheInfo,
+                    routing: snapshot.routing,
+                  }
+                : m
+            )
+          );
+        };
 
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed || !trimmed.startsWith('data:')) continue;
+        const scheduleStreamUpdate = () => {
+          pendingStreamSnapshot = {
+            content: accumulatedText,
+            reasoningContent: accumulatedReasoning,
+            cacheStatus: latestCacheStatus,
+            cacheInfo: latestCacheInfo,
+            routing: requestRouting,
+          };
+          if (pendingStreamFrame !== null) return;
+          pendingStreamFrame = requestAnimationFrame(flushStreamUpdate);
+        };
 
-            const payloadStr = trimmed.slice(5).trim();
-            if (payloadStr === '[DONE]') {
-              break;
-            }
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
 
-            let chunk: Record<string, unknown>;
-            try {
-              chunk = JSON.parse(payloadStr) as Record<string, unknown>;
-            } catch {
-              // Ignore malformed chunk
-              continue;
-            }
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() ?? '';
 
-            if (chunk.error && typeof chunk.error === 'object') {
-              const streamErr = chunk.error as Record<string, unknown>;
-              const streamRouting = parseRoutingFromErrorPayload(chunk);
-              if (streamRouting) requestRouting = streamRouting;
-              throw new Error(
-                typeof streamErr.message === 'string' &&
-                  streamErr.message.trim()
-                  ? streamErr.message
-                  : 'Stream error'
-              );
-            }
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed || !trimmed.startsWith('data:')) continue;
 
-            {
-              const typedChunk = chunk as {
-                cache_info?: CacheInfoType & { cache_hit?: boolean };
-                choices?: Array<{
-                  delta?: {
-                    reasoning_content?: string;
-                    content?: string;
-                  };
-                }>;
-              };
-
-              if (typedChunk.cache_info) {
-                latestCacheInfo = typedChunk.cache_info;
-                latestCacheStatus = typedChunk.cache_info.cache_hit
-                  ? 'HIT'
-                  : 'MISS';
+              const payloadStr = trimmed.slice(5).trim();
+              if (payloadStr === '[DONE]') {
+                break;
               }
 
-              const delta = typedChunk.choices?.[0]?.delta;
-              if (delta) {
-                if (delta.reasoning_content) {
-                  accumulatedReasoning += delta.reasoning_content;
-                }
-                if (delta.content) {
-                  accumulatedText += delta.content;
+              let chunk: Record<string, unknown>;
+              try {
+                chunk = JSON.parse(payloadStr) as Record<string, unknown>;
+              } catch {
+                // Ignore malformed chunk
+                continue;
+              }
 
-                  if (accumulatedText.startsWith(' thinking')) {
-                    const closeIndex = accumulatedText.indexOf('</think>');
-                    if (closeIndex !== -1) {
-                      accumulatedReasoning = accumulatedText
-                        .slice(7, closeIndex)
-                        .trim();
-                      accumulatedText = accumulatedText
-                        .slice(closeIndex + 8)
-                        .trim();
+              if (chunk.error && typeof chunk.error === 'object') {
+                const streamErr = chunk.error as Record<string, unknown>;
+                const streamRouting = parseRoutingFromErrorPayload(chunk);
+                if (streamRouting) requestRouting = streamRouting;
+                throw new Error(
+                  typeof streamErr.message === 'string' &&
+                    streamErr.message.trim()
+                    ? streamErr.message
+                    : 'Stream error'
+                );
+              }
+
+              {
+                const typedChunk = chunk as {
+                  cache_info?: CacheInfoType & { cache_hit?: boolean };
+                  choices?: Array<{
+                    delta?: {
+                      reasoning_content?: string;
+                      content?: string;
+                    };
+                  }>;
+                };
+
+                if (typedChunk.cache_info) {
+                  latestCacheInfo = typedChunk.cache_info;
+                  latestCacheStatus = typedChunk.cache_info.cache_hit
+                    ? 'HIT'
+                    : 'MISS';
+                }
+
+                const delta = typedChunk.choices?.[0]?.delta;
+                if (delta) {
+                  if (delta.reasoning_content) {
+                    accumulatedReasoning += delta.reasoning_content;
+                  }
+                  if (delta.content) {
+                    accumulatedText += delta.content;
+
+                    if (accumulatedText.startsWith(' thinking')) {
+                      const closeIndex = accumulatedText.indexOf('</think>');
+                      if (closeIndex !== -1) {
+                        accumulatedReasoning = accumulatedText
+                          .slice(7, closeIndex)
+                          .trim();
+                        accumulatedText = accumulatedText
+                          .slice(closeIndex + 8)
+                          .trim();
+                      }
                     }
                   }
-                }
 
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantMsgId
-                      ? {
-                          ...m,
-                          content: accumulatedText,
-                          reasoningContent: accumulatedReasoning,
-                          cacheStatus: latestCacheStatus,
-                          cacheInfo: latestCacheInfo,
-                          routing: requestRouting,
-                        }
-                      : m
-                  )
-                );
+                  scheduleStreamUpdate();
+                }
               }
             }
           }
+        } finally {
+          if (pendingStreamFrame !== null) {
+            cancelAnimationFrame(pendingStreamFrame);
+            pendingStreamFrame = null;
+          }
+          pendingStreamSnapshot = null;
         }
 
         const endTime = performance.now();
@@ -1315,9 +1366,7 @@ export default function ChatPage() {
       {/* 1. Left Conversation History Sidebar */}
       <ConversationSidebar
         isOpen={isSidebarReady && isConversationSidebarOpen}
-        onToggle={() =>
-          setIsConversationSidebarOpen(!isConversationSidebarOpen)
-        }
+        onToggle={handleToggleConversationSidebar}
         conversations={conversations}
         activeConversationId={activeConversationId}
         onSelectConversation={selectConversation}
@@ -1334,9 +1383,7 @@ export default function ChatPage() {
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() =>
-                setIsConversationSidebarOpen(!isConversationSidebarOpen)
-              }
+              onClick={handleToggleConversationSidebar}
               className={cn(
                 'p-1.5 rounded-lg border transition-colors flex items-center gap-1.5 text-xs font-medium cursor-pointer',
                 isConversationSidebarOpen

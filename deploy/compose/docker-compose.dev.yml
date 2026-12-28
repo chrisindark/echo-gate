@@ -2,10 +2,19 @@ name: echo-gate-dev
 #
 # Echo Gate development compose configuration with live hot reload.
 #
-# No host ports are published. All services listen only on the shared external
-# network `echo-gate-net` (`docker network create echo-gate-net` before first
-# use). Reach them from another container on that network or with
-# `docker compose exec`.
+# This stack is self-contained: Postgres, Redis, Qdrant, the CPU inference
+# server (`inference`), the FastAPI gateway, Celery workers, and the Next.js UI.
+# Every host port is bound to loopback (127.0.0.1) only:
+#   gateway 8000, UI 3000, Postgres 5432, Redis 6379, Qdrant 6333,
+#   inference 7997
+# Override with GATEWAY_HOST_PORT / WEB_HOST_PORT / POSTGRES_HOST_PORT /
+# REDIS_HOST_PORT / QDRANT_HOST_PORT / INFERENCE_HOST_PORT.
+#
+# The dev stack has its own project-scoped network `echo-gate-dev-net`, separate
+# from the production `echo-gate-net` network, so both compose setups can keep
+# distinct service aliases. The containerized inference server is CPU-only; on
+# macOS the host-native runner (`./dev.sh` / inference-platform/dev/serve.sh)
+# uses Metal (MPS) and is faster.
 #
 # Code changes made on the host in ./api/ are instantly reflected:
 # - API (echo-gate): uvicorn auto-reloads the application
@@ -17,31 +26,67 @@ name: echo-gate-dev
 #   Or from repository root:
 #   docker compose -f docker-compose.dev.yml up --build
 #
+# Then open http://localhost:3000 (UI) and http://localhost:8000/docs (gateway).
 
 services:
+  inference:
+    build:
+      context: ../../inference-platform
+      dockerfile: Dockerfile
+      args:
+        PREFETCH: ${INFERENCE_PREFETCH:-0}
+    image: inference-platform:${INFERENCE_TAG:-local}
+    container_name: echo-gate-dev-inference
+    ports:
+      - "127.0.0.1:${INFERENCE_HOST_PORT:-7997}:7997"
+    environment:
+      INFERENCE_HOST: 0.0.0.0
+      INFERENCE_PORT: 7997
+      INFERENCE_DEVICE: cpu
+      INFERENCE_ROLES: ${INFERENCE_ROLES:-embed,sparse,rerank,relevance,nli,zero-shot}
+      INFERENCE_MODEL_CACHE: /models
+      INFERENCE_LOG_LEVEL: ${INFERENCE_LOG_LEVEL:-info}
+    volumes:
+      - inference_dev_models:/models
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import sys, urllib.request;
+          sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:7997/health", timeout=4).status == 200 else 1)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    restart: unless-stopped
+    networks:
+      - echo-gate-dev-net
+
   qdrant:
     image: qdrant/qdrant:latest
-    expose:
-      - "6333"
+    ports:
+      - "127.0.0.1:${QDRANT_HOST_PORT:-6333}:6333"
     volumes:
       - qdrant_dev_data:/qdrant/storage
     restart: unless-stopped
     networks:
-      - echo-gate-net
+      - echo-gate-dev-net
 
   redis:
     image: redis:7-alpine
-    expose:
-      - "6379"
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     restart: unless-stopped
     networks:
-      - echo-gate-net
+      - echo-gate-dev-net
 
   postgres:
     # pgvector/pgvector:pg17 currently ships PostgreSQL 17.12, matching Supabase.
     image: pgvector/pgvector:pg17
-    expose:
-      - "5432"
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
@@ -55,14 +100,23 @@ services:
       retries: 10
     restart: unless-stopped
     networks:
-      - echo-gate-net
+      - echo-gate-dev-net
 
   echo-gate:
     build:
       context: ../..
       dockerfile: Dockerfile.dev
-    expose:
-      - "8000"
+    ports:
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-8000}:8000"
+    # Same env file as host-native `uvicorn` (api/app/.env.development). The
+    # ../../api bind mount below exposes it at /workspace/api/app/.env.development;
+    # PYTHON_ENV=development makes the app load it. Only container-network hostnames
+    # are overridden in `environment` (Compose `environment` overrides `env_file`).
+    env_file:
+      - path: .env
+        required: false
+      - path: ../../api/app/.env.development
+        required: false
     environment:
       - PYTHON_ENV=development
       - INFERENCE_BASE_URL=${INFERENCE_DOCKER_BASE_URL:-http://inference:7997}
@@ -72,15 +126,9 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
       - DATABASE_URL=postgresql+psycopg://echo_gate_app:echo_gate_app@postgres:5432/echo_gate
       - DATABASE_URL_READ=postgresql+psycopg://echo_gate_app:echo_gate_app@postgres:5432/echo_gate
-      - EMBEDDING_MODEL_NAME=${EMBEDDING_MODEL_NAME:-BAAI/bge-small-en-v1.5}
+      - DIRECT_URL=postgresql://postgres:postgres@postgres:5432/echo_gate
+      - MIGRATION_DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/echo_gate
       - OLLAMA_URL=${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}
-      - LLM_PROVIDER_TIMEOUT_SECONDS=${LLM_PROVIDER_TIMEOUT_SECONDS:-120.0}
-      - USE_FALLBACK_LLM=${USE_FALLBACK_LLM:-false}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GROQ_API_KEY=${GROQ_API_KEY:-}
-      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
-      - CLAUDE_API_KEY=${CLAUDE_API_KEY:-}
     volumes:
       - ../../api:/workspace/api
       - ../../alembic:/workspace/alembic
@@ -98,14 +146,21 @@ services:
         condition: service_started
       qdrant:
         condition: service_started
+      inference:
+        condition: service_healthy
     restart: unless-stopped
     networks:
-      - echo-gate-net
+      - echo-gate-dev-net
 
   celery_worker:
     build:
       context: ../..
       dockerfile: Dockerfile.dev
+    env_file:
+      - path: .env
+        required: false
+      - path: ../../api/app/.env.development
+        required: false
     environment:
       - PYTHON_ENV=development
       - INFERENCE_BASE_URL=${INFERENCE_DOCKER_BASE_URL:-http://inference:7997}
@@ -115,7 +170,6 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
       - DATABASE_URL=postgresql+psycopg://echo_gate_app:echo_gate_app@postgres:5432/echo_gate
       - DATABASE_URL_READ=postgresql+psycopg://echo_gate_app:echo_gate_app@postgres:5432/echo_gate
-      - EMBEDDING_MODEL_NAME=${EMBEDDING_MODEL_NAME:-BAAI/bge-small-en-v1.5}
     volumes:
       - ../../api:/workspace/api
     command: watchfiles --filter python "celery -A app.worker.celery_app worker --loglevel=info" /workspace/api
@@ -131,14 +185,21 @@ services:
         condition: service_started
       qdrant:
         condition: service_started
+      inference:
+        condition: service_healthy
     restart: unless-stopped
     networks:
-      - echo-gate-net
+      - echo-gate-dev-net
 
   celery_beat:
     build:
       context: ../..
       dockerfile: Dockerfile.dev
+    env_file:
+      - path: .env
+        required: false
+      - path: ../../api/app/.env.development
+        required: false
     environment:
       - PYTHON_ENV=development
       - REDIS_URL=redis://redis:6379/0
@@ -152,17 +213,19 @@ services:
         condition: service_started
     restart: unless-stopped
     networks:
-      - echo-gate-net
+      - echo-gate-dev-net
 
   web:
     build:
       context: ../../web
       dockerfile: Dockerfile.dev
-    expose:
-      - "3000"
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
     environment:
       - NODE_ENV=development
-      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://echo-gate:8000}
+      # Browser-resolved URL: the gateway is published on loopback port 8000.
+      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
     volumes:
       - ../../web:/app
       - /app/node_modules
@@ -178,12 +241,13 @@ services:
             - .next/
     restart: unless-stopped
     networks:
-      - echo-gate-net
+      - echo-gate-dev-net
 
 volumes:
   qdrant_dev_data:
   postgres_dev_data:
+  inference_dev_models:
 
 networks:
-  echo-gate-net:
-    external: true
+  echo-gate-dev-net:
+    name: echo-gate-dev-net

@@ -209,7 +209,9 @@ class TestWebhookSink(unittest.TestCase):
         urlopen.assert_not_called()
 
     def test_http_error_and_transport_failure_are_ignored(self):
-        sink = events.WebhookEventSink({"cache.miss": "https://example.test/miss"})
+        sink = events.WebhookEventSink(
+            {"cache.miss": "https://example.test/miss"}, sleep=lambda _delay: None
+        )
         with patch("urllib.request.urlopen", return_value=self._response(500)):
             sink.emit({"type": "cache.miss", "payload": {}})  # no raise
         with patch(

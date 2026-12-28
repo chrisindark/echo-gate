@@ -1,6 +1,6 @@
 import os
 
-# Tests must never inherit a developer's .env.local / .env: it can enable
+# Tests must never inherit a developer's .env.development / .env: it can enable
 # guardrails, disable inference roles, or point at a live database. `test` is
 # an explicit env mode: load_app_env() skips all file fallbacks for it, so the
 # values below are the only environment the suite sees unless a test sets one
@@ -18,7 +18,7 @@ _DEFAULTS = {
     "INFERENCE_BASE_URL": "",
     "EVENTS_ENABLED": "true",
     # The serving pipeline stays inert unless a test explicitly opts in.
-    # Without these, a developer's .env.local could rewrite prompts through
+    # Without these, a developer's .env.development could rewrite prompts through
     # guardrail injection and silently break optimization/cache tests.
     "GUARDRAILS_ENABLED": "false",
     "USE_RERANKER_MODEL": "true",

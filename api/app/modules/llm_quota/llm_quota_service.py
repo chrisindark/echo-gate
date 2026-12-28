@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.constants import EchoGateHeaders
 from app.core.database import SessionFactory, SessionLocal
 from app.core.events import emit_quota_exceeded
+from app.core.metrics import record_quota_rejection
 from app.modules.llm_quota.llm_quota_model import LlmQuotaRule
 from app.modules.redis.redis_service import RedisService
 
@@ -293,6 +294,7 @@ class LlmQuotaService:
                 used=int(rpm),
                 retry_after_seconds=quota.retry_after(),
             )
+            record_quota_rejection("rpm")
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=f"Rate limit exceeded (Limit: {max_rpm} RPM)",
@@ -310,6 +312,7 @@ class LlmQuotaService:
                 used=used_tpm,
                 retry_after_seconds=quota.retry_after(tokens=True),
             )
+            record_quota_rejection("tpm")
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=f"Token rate limit exceeded (Limit: {max_tpm} TPM)",
@@ -327,6 +330,7 @@ class LlmQuotaService:
 
         if budget is not None and budget_val <= 0:
             _emit_exceeded("budget_exhausted")
+            record_quota_rejection("budget")
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail="Payment Required: Budget exhausted",

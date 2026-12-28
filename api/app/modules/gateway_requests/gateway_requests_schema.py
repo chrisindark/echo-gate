@@ -12,6 +12,8 @@ class RoutingDecision(str, Enum):
     QDRANT_SEMANTIC = "QDRANT_SEMANTIC"
     QDRANT_FAST = "QDRANT_FAST"
     GUARDRAIL_BLOCKED = "GUARDRAIL_BLOCKED"
+    EMBEDDINGS = "EMBEDDINGS"
+    RERANK = "RERANK"
 
 
 class EvaluationStatus(str, Enum):

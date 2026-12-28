@@ -439,6 +439,8 @@ class LlmCacheCollectionService:
         system_prompt_sparse: dict[str, list] | None = None,
         user_prompt_vector: list[float] | None = None,
         user_prompt_sparse: dict[str, list] | None = None,
+        system_prompt_text: str | None = None,
+        user_prompt_text: str | None = None,
         filter_payload: dict[str, Any] | None = None,
         query_filter: CacheFilter | models.Filter | None = None,
         limit: int = 10,
@@ -451,6 +453,8 @@ class LlmCacheCollectionService:
         fusion scores rather than cosine similarities. ``prefetch_score_threshold``
         instead floors each **dense** prefetch branch by cosine similarity (the
         sparse BM25 branch is left alone: BM25 scores live on a different scale).
+        ``system_prompt_text``/``user_prompt_text`` are accepted for backend
+        parity but unused here: Qdrant already receives sparse BM25 vectors.
         """
 
         try:

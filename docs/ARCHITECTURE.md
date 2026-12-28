@@ -17,7 +17,7 @@ the chat playground, trace explorer, and analytics dashboards.
 | Inference platform     | `api/app/modules/inference/inference_client.py`                                                                         | HTTP client for the shared model server: embeddings, reranking, relevance, NLI. Fail-open; owns role routing and error classification.                                                        |
 | Redis cache            | `api/app/modules/redis/redis_service.py`                                                                                | Exact-match cache and quota counters.                                                                                                                                                         |
 | Qdrant cache           | `api/app/modules/qdrant/llm_cache_collection_service.py`                                                                | Default vector cache collection `embeddings_multivector`: upsert, exact search, dense search, hybrid RRF search, expiry deletion.                                                             |
-| pgvector cache (opt-in)| `api/app/modules/pgvector/llm_cache_pgvector_service.py`                                                                | Dense-first alternative selected by `CACHE_BACKEND=pgvector`: exact hash, dense fast path + dense candidate search, upsert, retention/eviction. No sparse BM25/RRF (ADR 0004 Phase 1).        |
+| pgvector cache (opt-in)| `api/app/modules/pgvector/llm_cache_pgvector_service.py`                                                                | Alternative selected by `CACHE_BACKEND=pgvector`: exact hash, dense fast path/candidates, Postgres-FTS sparse branches + RRF (`pg-fts-simple-v1`), upsert, retention/eviction. Qdrant remains default/reference (ADR 0004). |
 | Intent + entities      | `api/app/modules/intent_classifier/`                                                                                    | LLM-based intent classification and regex-based entity extraction; scope/TTL decisions.                                                                                                       |
 | Reranking/verification | `api/app/modules/reranking/reranker_service.py`, `api/app/modules/llm/cache_confidence.py`, `api/app/modules/verifier/` | Cross-encoder rerank, confidence gate, and the async judge/cross-encoder evaluators.                                                                                                          |
 | Relational store       | `api/app/core/database.py`, `api/app/modules/*/*_model.py`, `alembic/`                                                  | SQLAlchemy models on PostgreSQL with Row-Level Security.                                                                                                                                      |
@@ -53,7 +53,7 @@ api/app/
     inference/                HTTP client for the shared inference platform
     redis/                    Redis client wrapper
     qdrant/                   Qdrant client, cache collection service, controller, schema, tasks
-    pgvector/                 Optional pgvector cache service + SQLAlchemy model (dense-first, ADR 0004)
+    pgvector/                 Optional pgvector cache service + SQLAlchemy model (dense + FTS hybrid RRF, ADR 0004)
     intent_classifier/        intent LLM service, regex entity extractor, intent schema
     reranking/                cross-encoder reranker
     verifier/                 cross-encoder + judge + instruction verifier, controller
@@ -127,12 +127,14 @@ flag; see [Shadow cache mode](#shadow-cache-mode):
      ≥ the backend's dense threshold (`QDRANT_DENSE_SEARCH_HIGH_THRESHOLD` for
      Qdrant, `PGVECTOR_DENSE_SEARCH_HIGH_THRESHOLD` for pgvector; default `0.98`),
      return immediately and warm Redis — no rerank, no intent call (`QDRANT_FAST`).
-   - **Hybrid path:** on Qdrant, an RRF query over the system/user dense + sparse
-     vectors. On pgvector (Phase 1, dense-only), the same call runs separate
-     system/user dense candidate queries merged by max cosine similarity because
-     sparse BM25/RRF is unavailable. Only candidates scoring ≥ the backend's
-     semantic floor (`QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD` default `0.33`;
-     `PGVECTOR_SEMANTIC_MIN_SCORE` for pgvector) become eligible.
+   - **Hybrid path:** on Qdrant, an RRF query over system/user dense + sparse
+     BM25 vectors. On pgvector (Phase 9.3), system/user dense cosine branches and
+     Postgres-FTS lexical branches (`sparse_document @@ tsquery`, ranked by
+     `ts_rank_cd`, versioned `pg-fts-simple-v1`) are fused with RRF
+     (`PGVECTOR_RRF_K`). Only candidates scoring ≥ the backend's semantic floor
+     (`QDRANT_SPARSE_SEARCH_HIGH_THRESHOLD` default `0.33`;
+     `PGVECTOR_HYBRID_SEMANTIC_MIN_SCORE` default `0.016` when pgvector hybrid is
+     on, or `PGVECTOR_SEMANTIC_MIN_SCORE` for dense-only fallback) become eligible.
    - If there are eligible candidates, run **intent classification** (LLM) and
      **entity extraction** (regex), then **cross-encoder reranking**
      (`RerankerService`). The cross-encoder compares the request user segment to
@@ -179,6 +181,8 @@ flag; see [Shadow cache mode](#shadow-cache-mode):
 | `QDRANT_FAST`     | Served from the dense fast-path threshold.             |
 | `QDRANT_SEMANTIC` | Served after hybrid search + rerank + confidence gate. |
 | `LLM`             | Fresh provider response (cache miss).                  |
+| `EMBEDDINGS`      | Primary `/v1/embeddings` call to inference-platform.   |
+| `RERANK`          | Primary `/v1/rerank` call to inference-platform.       |
 
 ### Latency breakdown
 
@@ -351,8 +355,16 @@ only.
   records `mark_cache_degraded("inference_unavailable")` (surfacing as
   `X-Gateway-Degradation: cache_bypassed`), and the request proceeds to the
   provider. `RerankerService.verify` returns no candidates; the judge falls back
-  to its defaults. The operator endpoint `POST /api/v1/verifier/predict/rerank`
-  returns `503` instead, because there an unavailable engine is a real error.
+  to its defaults.
+- **Primary capability outages are structured 503s.** The operator endpoint
+  `POST /api/v1/verifier/predict/rerank` and the public data-plane endpoints
+  `POST /v1/embeddings` / `POST /v1/rerank` (and `/api/v1` aliases) cannot fall
+  back to another provider. An `InferenceUnavailable` there returns OpenAI-shaped
+  `503` with `error_code: "inference_unavailable"`, `Retry-After`, and
+  `X-Gateway-Degradation: hard_down`; an engine `4xx` maps to `400` with
+  `error_code: "inference_invalid_request"`. Successful data-plane calls consume
+  the same quota buckets (provider `inference`) and record usage and gateway
+  traces (`RoutingDecision.EMBEDDINGS` / `RERANK`).
 - **Fail-fast on connection refusal.** `InferenceUnreachable` is not retried:
   retrying a refused connection cannot succeed and would burn the latency budget
   (measured: the whole fail path is ~1-3ms instead of ~1s). Timeouts, throttling,
@@ -395,6 +407,28 @@ fidelity against existing Qdrant vectors).
 Sparse BM25 is deliberately excluded from the shared contract: `fastembed`'s
 sparse vectors are tokenizer-coupled to the points already in Qdrant, so serving
 them remotely would risk breaking hybrid search to save ~1ms.
+
+## Prometheus observability
+
+`GET /metrics` (Prometheus text exposition, not part of OpenAPI) is served by
+`api/app/core/metrics.py` from a private `prometheus_client` registry when
+`METRICS_ENABLED=true`:
+
+- request rate/errors and latency histograms from the outer HTTP middleware,
+  labelled by normalized route template (never raw ids or `/metrics` itself);
+- cache hit rate and estimated time/cost saved by layer
+  (`redis_exact`, `qdrant_exact`, `qdrant_semantic`, `qdrant_fast`), with live
+  provider latency feeding the saved-time estimate;
+- quota/bulkhead rejections by reason (`rpm`, `tpm`, `budget`, `concurrency`),
+  provider errors, circuit-breaker state (`0=closed, 1=half_open, 2=open`,
+  credential suffixes stripped), and Celery queue depth (0.5s Redis probe).
+
+**Initialization and scrape failures are fail-open.** A broken import,
+registry, render, or queue probe is logged and leaves the gateway serving; the
+lifespan wraps `init_metrics()` in its own try/except. Dashboards live in
+`deploy/observability/grafana/echo-gate-dashboard.json`; the Helm sub-chart
+ships `ServiceMonitor` and `PrometheusRule` templates controlled by
+`monitoring.{serviceMonitor,prometheusRule}.enabled`.
 
 ## Degradation contract & resilience architecture
 

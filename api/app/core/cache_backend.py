@@ -112,6 +112,8 @@ class CacheBackendPort(Protocol):
         system_prompt_sparse: dict[str, list] | None = None,
         user_prompt_vector: list[float] | None = None,
         user_prompt_sparse: dict[str, list] | None = None,
+        system_prompt_text: str | None = None,
+        user_prompt_text: str | None = None,
         filter_payload: dict[str, Any] | None = None,
         query_filter: CacheFilter | None = None,
         limit: int = 10,

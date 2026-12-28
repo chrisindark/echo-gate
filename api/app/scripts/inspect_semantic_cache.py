@@ -11,7 +11,7 @@ a near-identical prompt whose base cross-encoder score is above the intent's
 high threshold but whose bounded factors drag the final score just below it.
 
 Usage:
-    PYTHON_ENV=local poetry run python -m app.scripts.inspect_semantic_cache
+    PYTHON_ENV=development poetry run python -m app.scripts.inspect_semantic_cache
     poetry run python -m app.scripts.inspect_semantic_cache --limit 500
     poetry run python -m app.scripts.inspect_semantic_cache --json > report.json
 """

@@ -6,6 +6,11 @@ from fastapi import HTTPException
 
 from app.core.config import config
 from app.core.error_classification import PROVIDER_ERROR_UNAVAILABLE
+from app.core.metrics import (
+    clear_circuit_breaker_metrics,
+    record_circuit_breaker_state,
+    record_provider_error,
+)
 from app.core.retry import is_retryable_exception
 
 logger = logging.getLogger(__name__)
@@ -42,6 +47,15 @@ class CircuitBreakerOpenException(HTTPException):
         )
         self.service_name = service_name
         self.retry_after = retry_after
+
+
+def _provider_error_type(exc: BaseException | None) -> str:
+    if exc is None:
+        return "unknown"
+    status_code = getattr(exc, "status_code", None)
+    if status_code:
+        return f"http_{status_code}"
+    return type(exc).__name__[:64]
 
 
 class CircuitBreaker:
@@ -84,6 +98,7 @@ class CircuitBreaker:
         self._last_failure_time: float = 0.0
         self._last_state_change: float = time.monotonic()
         self._half_open_probe_in_flight: bool = False
+        record_circuit_breaker_state(self.service_name, self._state)
 
     @property
     def state(self) -> CircuitBreakerState:
@@ -100,6 +115,7 @@ class CircuitBreaker:
                     now - self._last_failure_time,
                 )
                 self._state = CircuitBreakerState.HALF_OPEN
+                record_circuit_breaker_state(self.service_name, self._state)
                 self._consecutive_successes = 0
                 self._half_open_probe_in_flight = False
                 self._last_state_change = now
@@ -162,6 +178,7 @@ class CircuitBreaker:
                     self._consecutive_successes,
                 )
                 self._state = CircuitBreakerState.CLOSED
+                record_circuit_breaker_state(self.service_name, self._state)
                 self._consecutive_failures = 0
                 self._consecutive_successes = 0
                 self._last_state_change = now
@@ -170,6 +187,7 @@ class CircuitBreaker:
 
     def record_failure(self, exc: BaseException | None = None) -> None:
         """Record a provider failure. Deterministic errors (e.g. 400 bad request) do not trip."""
+        record_provider_error(self.service_name, _provider_error_type(exc))
         if exc is not None and not is_retryable_exception(exc):
             # Client errors / non-retryable exceptions do not reflect provider unhealthiness
             return
@@ -183,6 +201,7 @@ class CircuitBreaker:
                 self.service_name,
             )
             self._state = CircuitBreakerState.OPEN
+            record_circuit_breaker_state(self.service_name, self._state)
             self._half_open_probe_in_flight = False
             self._consecutive_successes = 0
             self._last_state_change = now
@@ -195,6 +214,7 @@ class CircuitBreaker:
                     self._consecutive_failures,
                 )
                 self._state = CircuitBreakerState.OPEN
+                record_circuit_breaker_state(self.service_name, self._state)
                 self._last_state_change = now
 
     def reset(self) -> None:
@@ -205,6 +225,7 @@ class CircuitBreaker:
         self._last_failure_time = 0.0
         self._half_open_probe_in_flight = False
         self._last_state_change = time.monotonic()
+        record_circuit_breaker_state(self.service_name, self._state)
 
 
 class CircuitBreakerRegistry:
@@ -231,10 +252,15 @@ class CircuitBreakerRegistry:
     def is_service_available(self, service_name: str) -> bool:
         return self.get_breaker(service_name).can_execute()
 
+    def snapshot(self) -> list[CircuitBreaker]:
+        """Current breakers for metrics refresh (bounded provider labels)."""
+        return list(self._breakers.values())
+
     def reset_all(self) -> None:
         for breaker in self._breakers.values():
             breaker.reset()
         self._breakers.clear()
+        clear_circuit_breaker_metrics()
 
 
 circuit_breaker_registry = CircuitBreakerRegistry()

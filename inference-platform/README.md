@@ -87,7 +87,7 @@ environment for a production deployment.
 | situation | use |
 | :--- | :--- |
 | laptop (M4, MPS) | `./dev/serve.sh` on the host — the only place Metal exists |
-| one VM, no GPU | the image: `docker compose -f deploy/compose/inference-native.yml up -d --build` |
+| one VM, no GPU | the image: `docker compose -f deploy/compose/inference-native.yml up -d --build` (container `echo-gate-inference`) |
 | Kubernetes, no GPU | `deploy/helm/inference-platform` |
 | GPU host, real concurrency | Infinity: `deploy/compose/inference.yml`, or `inference-split.yml` for per-role pools |
 
@@ -98,16 +98,22 @@ Infinity is the better implementation anyway. That is why `pyproject.toml` pins
 torch to the CPU index: the PyPI wheel drags the whole CUDA runtime into the image
 as a hard dependency on Linux.
 
-The Compose files publish no host ports. Create the shared network once
-(`docker network create echo-gate-net`); consumers on it use
-`http://inference:7997` (split pools use `inference-embed:7997`,
-`inference-rerank:7998`, `inference-classify:7999`).
+Create the shared external network once (`docker network create echo-gate-net`);
+consumers on it use `http://inference:7997` (split pools use
+`inference-embed:7997`, `inference-rerank:7998`, `inference-classify:7999`).
+Each single-server Compose file also binds its port to loopback
+`127.0.0.1:7997` (override with `INFERENCE_HOST_PORT`) so host-native gateways
+can reach it at `http://localhost:7997`. Set `ECHO_GATE_NETWORK` to attach to a
+different external network (for example `echo-gate-dev-net` for Echo Gate's dev
+stack, which also bundles its own `inference` service as
+`echo-gate-dev-inference`).
 
 ### Container
 
 ```bash
 docker build -t inference-platform:0.1.0 .
-docker run --rm -p 7997:7997 -v inference-models:/models inference-platform:0.1.0
+docker run --rm --name echo-gate-inference -p 127.0.0.1:7997:7997 \
+  -v inference-models:/models inference-platform:0.1.0
 
 # weights baked into the image: bigger image, immediate first request
 docker build -t inference-platform:0.1.0 --build-arg PREFETCH=1 .
@@ -235,6 +241,9 @@ INFERENCE_BASE_URL=http://host.docker.internal:7997
 
 # when both run in containers on echo-gate-net
 INFERENCE_BASE_URL=http://inference:7997
+
+# host-native gateway -> loopback-published inference container (echo-gate-inference)
+INFERENCE_BASE_URL=http://localhost:7997
 ```
 
 Day-to-day commands:

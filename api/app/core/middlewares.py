@@ -12,6 +12,7 @@ from app.core.identity import (
     api_key_from_headers,
 )
 from app.core.logger import correlation_id_ctx_var
+from app.core.metrics import observe_http_request
 from app.core.rls import ANONYMOUS_TENANT, rls_context
 from app.core.telemetry import correlation_trace_id, trace_context_from_id, trace_span
 
@@ -54,6 +55,15 @@ class CorrelationIdMiddleware:
         start_time = time.perf_counter()
         status_code = 500
         method = scope.get("method", "GET")
+        # Uptime monitors probe with HEAD, but FastAPI/Starlette GET routes do
+        # not auto-match it (405). Route HEAD as GET on an inner scope, keep the
+        # original method for logs/metrics, and strip response body chunks
+        # while preserving status/headers (including Content-Length).
+        is_head = method == "HEAD"
+        inner_scope = dict(scope) if is_head else scope
+        if is_head:
+            inner_scope["method"] = "GET"
+            inner_scope["original_method"] = "HEAD"
         raw_path = scope.get("path", "/")
         query_bytes = scope.get("query_string", b"")
         query_str = query_bytes.decode("latin-1") if query_bytes else ""
@@ -72,6 +82,10 @@ class CorrelationIdMiddleware:
                 resp_headers = MutableHeaders(scope=message)
                 resp_headers[EchoGateHeaders.CORRELATION_ID] = correlation_id
                 resp_headers[EchoGateHeaders.REQUEST_ID] = request_id
+            if is_head and message["type"] == "http.response.body":
+                if message.get("more_body", False):
+                    return
+                message = {**message, "body": b"", "more_body": False}
             await send(message)
 
         with (
@@ -79,7 +93,7 @@ class CorrelationIdMiddleware:
             trace_span("http.server.request", span_attrs),
         ):
             try:
-                await self.app(scope, receive, send_wrapper)
+                await self.app(inner_scope, receive, send_wrapper)
             finally:
                 end_time = time.perf_counter()
                 process_time = end_time - start_time
@@ -109,6 +123,24 @@ class CorrelationIdMiddleware:
                         "request_id": request_id,
                     },
                 )
+                # Bounded route-template label: never emit raw ids or the
+                # scrape endpoint itself.
+                route = inner_scope.get("route")
+                route_path = getattr(route, "path", None) if route is not None else None
+                if not route_path:
+                    route_path = (
+                        raw_path
+                        if raw_path in ("/", "/metrics")
+                        or raw_path.startswith("/api/v1/health")
+                        else "unmatched"
+                    )
+                if route_path != "/metrics":
+                    observe_http_request(
+                        method=method,
+                        path=route_path,
+                        status_code=status_code,
+                        duration_seconds=process_time,
+                    )
                 correlation_id_ctx_var.reset(token)
 
 

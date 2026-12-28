@@ -5,7 +5,7 @@ endpoint for it: admin keys grant cross-tenant Postgres access, so an endpoint
 that could mint one would let the admin surface grant itself more admin.
 
 Usage:
-    PYTHON_ENV=local poetry run python -m app.scripts.create_admin_key create \\
+    PYTHON_ENV=development poetry run python -m app.scripts.create_admin_key create \\
         --name ops --scopes quota:read,quota:write [--expires-in-days 90]
 
     poetry run python -m app.scripts.create_admin_key list

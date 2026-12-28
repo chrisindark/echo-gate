@@ -81,6 +81,13 @@ class LlmQuotaGuard:
                 body = json.loads(body_bytes)
                 provider = body.get("service_name")
                 model = body.get("model")
+            if provider is None and request.url.path.rstrip("/") in {
+                "/v1/embeddings",
+                "/api/v1/embeddings",
+                "/v1/rerank",
+                "/api/v1/rerank",
+            }:
+                provider = "inference"
         except Exception:
             logger.exception("Error reading request body")
 

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import task_db_session
 from app.core.helpers import dispatch_task
-from app.core.pricing import calculate_cost
+from app.core.pricing import calculate_cost, get_model_price_info
 from app.modules.llm_usage.llm_usage_schema import LlmUsageLogUpdate
 from app.modules.llm_usage.llm_usage_service import LlmUsageService
 
@@ -72,16 +72,26 @@ def execute_process_uncalculated_costs_job(
                         log.upstream_cache_creation_input_tokens or 0
                     ),
                 )
+                _, _, cost_known = get_model_price_info(
+                    str(log.service_name), str(log.model)
+                )
+                existing_extra = (
+                    log.extra_metadata if isinstance(log.extra_metadata, dict) else {}
+                )
+                extra_metadata = {**existing_extra, "cost_known": bool(cost_known)}
                 logger.debug(
                     f"[{tid}] Log {log.id} - Upstream cache read: {cache_read_tokens}, "
                     f"write: {log.upstream_cache_creation_input_tokens or 0}, "
-                    f"Total: {total_cost}"
+                    f"Total: {total_cost}, cost_known: {cost_known}"
                 )
                 log.cost = Decimal(str(total_cost))
                 log.cost_calculated = True
+                log.extra_metadata = extra_metadata
 
                 updated_log = LlmUsageLogUpdate(
-                    cost=Decimal(str(total_cost)), cost_calculated=True
+                    cost=Decimal(str(total_cost)),
+                    cost_calculated=True,
+                    extra_metadata=extra_metadata,
                 )
 
                 llm_usage_service.update_llm_usage_log(log.id, updated_log)

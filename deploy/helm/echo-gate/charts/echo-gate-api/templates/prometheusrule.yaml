@@ -1,0 +1,51 @@
+{{- if .Values.monitoring.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "echo-gate-api.fullname" . }}
+  labels:
+    {{- include "echo-gate-api.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: echo-gate.api
+      rules:
+        - alert: EchoGateHighErrorRate
+          expr: |
+            sum(rate(echogate_http_errors_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(echogate_http_requests_total[5m])), 1e-9)
+            > {{ .Values.monitoring.prometheusRule.errorRateThreshold }}
+          for: {{ .Values.monitoring.prometheusRule.errorRateFor | default "5m" }}
+          labels:
+            severity: warning
+          annotations:
+            summary: "Echo Gate 5xx error rate above threshold"
+            description: "The gateway is returning 5xx for {{ "{{" }} $value | humanizePercentage {{ "}}" }} of requests over 5m."
+        - alert: EchoGateCircuitBreakerOpen
+          expr: max by (provider) (echogate_circuit_breaker_state) == 2
+          for: {{ .Values.monitoring.prometheusRule.breakerOpenFor | default "2m" }}
+          labels:
+            severity: critical
+          annotations:
+            summary: "Echo Gate circuit breaker open ({{ "{{" }} $labels.provider {{ "}}" }})"
+            description: "Provider {{ "{{" }} $labels.provider {{ "}}" }} circuit breaker has stayed OPEN for {{ .Values.monitoring.prometheusRule.breakerOpenFor | default "2m" }}."
+        - alert: EchoGateQueueBacklog
+          expr: max by (queue) (echogate_queue_depth) > {{ .Values.monitoring.prometheusRule.queueDepthThreshold }}
+          for: {{ .Values.monitoring.prometheusRule.queueBacklogFor | default "10m" }}
+          labels:
+            severity: warning
+          annotations:
+            summary: "Echo Gate worker queue backlog ({{ "{{" }} $labels.queue {{ "}}" }})"
+            description: "Queue {{ "{{" }} $labels.queue {{ "}}" }} has {{ "{{" }} $value {{ "}}" }} waiting messages for {{ .Values.monitoring.prometheusRule.queueBacklogFor | default "10m" }}."
+        - alert: EchoGateBudgetExhausted
+          expr: sum(increase(echogate_quota_rejections_total{reason="budget"}[{{ .Values.monitoring.prometheusRule.budgetExhaustionWindow | default "10m" }}])) > 0
+          for: {{ .Values.monitoring.prometheusRule.budgetExhaustionFor | default "1m" }}
+          labels:
+            severity: warning
+          annotations:
+            summary: "Echo Gate is rejecting requests for exhausted budgets"
+            description: "At least one request was rejected with HTTP 402 (budget exhausted) in the last {{ .Values.monitoring.prometheusRule.budgetExhaustionWindow | default "10m" }}."
+{{- end }}

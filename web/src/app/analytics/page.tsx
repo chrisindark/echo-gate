@@ -118,6 +118,43 @@ interface LatencyMetrics {
   time_series: LatencyTimeSeriesPoint[];
 }
 
+type MetadataGroupByTag = 'app' | 'agent' | 'workflow' | 'customer_id';
+
+const METADATA_GROUP_BY_TAGS: Array<{
+  value: MetadataGroupByTag;
+  label: string;
+}> = [
+  { value: 'app', label: 'App' },
+  { value: 'agent', label: 'Agent' },
+  { value: 'workflow', label: 'Workflow' },
+  { value: 'customer_id', label: 'Customer' },
+];
+
+interface MetadataBreakdownItem {
+  value: string | null;
+  group_by: string;
+  requests: number;
+  total_cost: number;
+  total_tokens: number;
+  avg_latency_ms: number;
+  cache_hits?: number;
+  cache_hit_rate?: number;
+}
+
+interface UnpricedModelItem {
+  provider: string;
+  model: string;
+  requests: number;
+  total_tokens: number;
+  total_cost: number;
+}
+
+interface UnpricedBucket {
+  requests: number;
+  total_tokens: number;
+  models: UnpricedModelItem[];
+}
+
 interface AnalyticsData {
   kpis: {
     total_requests: number;
@@ -125,7 +162,12 @@ interface AnalyticsData {
     avg_latency_ms: number;
     total_cost: number;
     total_tokens: number;
+    unpriced_requests?: number;
+    unpriced_tokens?: number;
   };
+  metadata_group_by?: string | null;
+  metadata_breakdown?: MetadataBreakdownItem[];
+  unpriced?: UnpricedBucket;
   time_series: Array<{
     date_label: string;
     requests: number;
@@ -203,13 +245,17 @@ export default function AnalyticsPage() {
   const [isFetching, setIsFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [timeRange, setTimeRange] = useState<TimeRange>('7d');
+  const [groupBy, setGroupBy] = useState<MetadataGroupByTag>('app');
   const [shadow, setShadow] = useState<ShadowSummary | null>(null);
   const [shadowError, setShadowError] = useState<string | null>(null);
 
   const refetch = useCallback(() => {
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams({ time_range: timeRange });
+    const params = new URLSearchParams({
+      time_range: timeRange,
+      group_by: groupBy,
+    });
     const headers: Record<string, string> = {};
     if (apiKey) headers['X-API-Key'] = apiKey;
 
@@ -236,7 +282,7 @@ export default function AnalyticsPage() {
       .finally(() => {
         setLoading(false);
       });
-  }, [timeRange, apiKey]);
+  }, [timeRange, apiKey, groupBy]);
 
   useEffect(() => {
     let ignore = false;
@@ -244,6 +290,7 @@ export default function AnalyticsPage() {
       try {
         const params = new URLSearchParams({
           time_range: timeRange,
+          group_by: groupBy,
         });
         const headers: Record<string, string> = {};
         if (apiKey) headers['X-API-Key'] = apiKey;
@@ -283,7 +330,7 @@ export default function AnalyticsPage() {
     return () => {
       ignore = true;
     };
-  }, [timeRange, apiKey]);
+  }, [timeRange, apiKey, groupBy]);
 
   // Shadow-pipeline readiness is fetched separately so a slow/absent shadow
   // window never blocks the rest of the dashboard.
@@ -368,6 +415,18 @@ export default function AnalyticsPage() {
   const intents = data.top_intents;
   const evals = data.evaluations;
   const latency = data.latency_metrics;
+  const metadataBreakdown = data.metadata_breakdown ?? [];
+  const unpriced = data.unpriced;
+  const unpricedRequests = kpis?.unpriced_requests ?? unpriced?.requests ?? 0;
+  const unpricedTokens = kpis?.unpriced_tokens ?? unpriced?.total_tokens ?? 0;
+  const unpricedModels = unpriced?.models ?? [];
+  const activeMetadataGroupBy = data.metadata_group_by ?? groupBy;
+  const maxMetadataCost = metadataBreakdown.length
+    ? Math.max(0, ...metadataBreakdown.map((group) => group.total_cost))
+    : 0;
+  const maxMetadataLatency = metadataBreakdown.length
+    ? Math.max(0, ...metadataBreakdown.map((group) => group.avg_latency_ms))
+    : 0;
 
   const shadowReadiness = shadow?.readiness;
   const readinessStatus = shadowReadiness?.status ?? 'NOT_READY';
@@ -609,9 +668,17 @@ export default function AnalyticsPage() {
   // averages, not a single request's timeline — the UI says so.
   const waterfallStages = [
     { key: 'redis_exact_ms' as const, label: 'Redis exact', color: '#a855f7' },
-    { key: 'qdrant_exact_ms' as const, label: 'Qdrant exact', color: '#3b82f6' },
+    {
+      key: 'qdrant_exact_ms' as const,
+      label: 'Qdrant exact',
+      color: '#3b82f6',
+    },
     { key: 'embedding_gen_ms' as const, label: 'Embedding', color: '#6366f1' },
-    { key: 'qdrant_dense_ms' as const, label: 'Dense search', color: '#06b6d4' },
+    {
+      key: 'qdrant_dense_ms' as const,
+      label: 'Dense search',
+      color: '#06b6d4',
+    },
     { key: 'qdrant_rrf_ms' as const, label: 'RRF fusion', color: '#0ea5e9' },
     { key: 'intent_classify_ms' as const, label: 'Intent', color: '#8b5cf6' },
     { key: 'rerank_ms' as const, label: 'Rerank', color: '#22c55e' },
@@ -763,9 +830,236 @@ export default function AnalyticsPage() {
                 <Text as="p" size="1" color="gray" mt="1">
                   {kpis?.total_tokens?.toLocaleString() || 0} tokens consumed
                 </Text>
+                {unpricedRequests > 0 && (
+                  <Text as="p" size="1" className="text-warning" mt="1">
+                    {unpricedRequests.toLocaleString()} unpriced request
+                    {unpricedRequests === 1 ? '' : 's'} excluded
+                  </Text>
+                )}
               </Box>
             </Card>
           </motion.div>
+        </motion.div>
+
+        {/* Explicit unpriced bucket: models with no catalog price */}
+        {unpricedRequests > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.03 }}
+          >
+            <Card
+              size="2"
+              className="border-warning-border bg-warning-surface/20"
+            >
+              <Flex align="start" justify="between" wrap="wrap" gap="3" mb="3">
+                <Box>
+                  <Heading size="3" className="flex items-center gap-2">
+                    <AlertTriangle className="w-5 h-5 text-warning" />
+                    Unpriced Usage
+                  </Heading>
+                  <Text size="2" color="gray" as="p" mt="1">
+                    {unpricedRequests.toLocaleString()} request
+                    {unpricedRequests === 1 ? '' : 's'} (
+                    {unpricedTokens.toLocaleString()} tokens) used models with
+                    no catalog price. They are tracked here instead of silently
+                    totaling as $0 in known spend.
+                  </Text>
+                </Box>
+                <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded-lg border border-warning-border bg-warning-surface text-warning whitespace-nowrap">
+                  {unpricedRequests.toLocaleString()} unpriced
+                </span>
+              </Flex>
+              {unpricedModels.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-border/60 bg-background/60">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border/60 text-[10px] uppercase tracking-wider text-muted-foreground">
+                        <th className="py-2 px-3">Provider</th>
+                        <th className="py-2 px-3">Model</th>
+                        <th className="py-2 px-3 text-right">Requests</th>
+                        <th className="py-2 px-3 text-right">Tokens</th>
+                        <th className="py-2 px-3 text-right">Recorded Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {unpricedModels.map((item) => (
+                        <tr
+                          key={`${item.provider}:${item.model}`}
+                          className="hover:bg-muted/30"
+                        >
+                          <td className="py-2 px-3 font-mono text-[11px] text-muted-foreground">
+                            {item.provider}
+                          </td>
+                          <td className="py-2 px-3 font-mono text-[11px] font-semibold">
+                            {item.model}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono text-[11px]">
+                            {item.requests.toLocaleString()}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono text-[11px] text-muted-foreground">
+                            {item.total_tokens.toLocaleString()}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono text-[11px] text-muted-foreground">
+                            ${item.total_cost.toFixed(4)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </motion.div>
+        )}
+
+        {/* Spend & latency split by bounded metadata tags */}
+        <motion.div
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.04 }}
+        >
+          <Card size="3">
+            <Flex align="start" justify="between" wrap="wrap" gap="3" mb="4">
+              <Box>
+                <Flex align="center" gap="2">
+                  <Layers className="w-5 h-5 text-violet" />
+                  <Heading size="4">
+                    Spend &amp; Latency by Metadata Tag
+                  </Heading>
+                </Flex>
+                <Text size="2" color="gray">
+                  Split cost and average latency by bounded request metadata (
+                  <code className="font-mono text-[11px]">app</code>,{' '}
+                  <code className="font-mono text-[11px]">agent</code>,{' '}
+                  <code className="font-mono text-[11px]">workflow</code>,{' '}
+                  <code className="font-mono text-[11px]">customer_id</code>).
+                  Metadata never enters cache keys or identity.
+                </Text>
+              </Box>
+              <div className="flex items-center gap-1 p-1 bg-muted/60 border border-border/60 rounded-xl">
+                {METADATA_GROUP_BY_TAGS.map((tag) => {
+                  const isActive = groupBy === tag.value;
+                  return (
+                    <button
+                      key={tag.value}
+                      onClick={() => {
+                        if (groupBy !== tag.value) {
+                          setIsFetching(true);
+                          setGroupBy(tag.value);
+                        }
+                      }}
+                      className={cn(
+                        'px-2.5 py-1 text-xs font-medium rounded-lg transition-all whitespace-nowrap',
+                        isActive
+                          ? 'bg-background text-foreground shadow-sm font-semibold border border-border/80'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-background/40'
+                      )}
+                    >
+                      {tag.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </Flex>
+
+            {metadataBreakdown.length > 0 ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground font-medium px-1">
+                  <span>{activeMetadataGroupBy} value</span>
+                  <span>Spend · avg latency · volume</span>
+                </div>
+                {metadataBreakdown.map((group) => {
+                  const label = group.value ?? 'Unattributed';
+                  const costPct =
+                    maxMetadataCost > 0
+                      ? Math.min(
+                          100,
+                          (group.total_cost / maxMetadataCost) * 100
+                        )
+                      : 0;
+                  const latencyPct =
+                    maxMetadataLatency > 0
+                      ? Math.min(
+                          100,
+                          (group.avg_latency_ms / maxMetadataLatency) * 100
+                        )
+                      : 0;
+                  return (
+                    <div
+                      key={`${group.group_by}:${group.value ?? '__unattributed__'}`}
+                      className="p-3.5 rounded-xl border border-border/60 bg-muted/20 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <span
+                          className={cn(
+                            'text-xs font-semibold font-mono px-2 py-0.5 rounded-md border truncate max-w-[60%]',
+                            group.value === null
+                              ? 'border-border bg-secondary text-muted-foreground'
+                              : 'border-violet-border bg-violet-surface text-violet'
+                          )}
+                        >
+                          {label}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground shrink-0">
+                          {group.requests.toLocaleString()}{' '}
+                          {group.requests === 1 ? 'request' : 'requests'} ·{' '}
+                          {group.total_tokens.toLocaleString()} tokens
+                        </span>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-muted-foreground">Spend</span>
+                            <span className="font-mono font-semibold">
+                              ${group.total_cost.toFixed(4)}
+                            </span>
+                          </div>
+                          <div className="w-full bg-secondary rounded-full h-1.5">
+                            <div
+                              className="bg-violet-500 h-1.5 rounded-full transition-all"
+                              style={{ width: `${costPct}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-muted-foreground">
+                              Avg latency
+                            </span>
+                            <span className="font-mono font-semibold">
+                              {group.avg_latency_ms.toFixed(1)} ms
+                            </span>
+                          </div>
+                          <div className="w-full bg-secondary rounded-full h-1.5">
+                            <div
+                              className="bg-blue-500 h-1.5 rounded-full transition-all"
+                              style={{ width: `${latencyPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="p-4 bg-secondary/60 border border-border/60 rounded-xl flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
+                <div className="text-xs text-muted-foreground leading-relaxed">
+                  <span className="font-semibold text-foreground">
+                    No metadata tags in this window.
+                  </span>{' '}
+                  Send a bounded{' '}
+                  <code className="font-mono text-[11px]">
+                    {'{"app": "checkout", "agent": "billing"}'}
+                  </code>{' '}
+                  object on chat or messages requests to see spend and latency
+                  split here.
+                </div>
+              </div>
+            )}
+          </Card>
         </motion.div>
 
         {/* Cache Readiness — Shadow Pipeline */}
@@ -1534,7 +1828,9 @@ export default function AnalyticsPage() {
                               '#6b7280',
                           }}
                         />
-                        <span className="truncate">{route.routing_decision}</span>
+                        <span className="truncate">
+                          {route.routing_decision}
+                        </span>
                       </div>
                       <span className="font-mono font-semibold shrink-0">
                         {routingTotal > 0
@@ -1787,7 +2083,10 @@ export default function AnalyticsPage() {
                               `$${Number(value).toFixed(4)}`,
                               'Cumulative avoided',
                             ]
-                          : [`$${Number(value).toFixed(4)}`, 'Avoided in bucket']
+                          : [
+                              `$${Number(value).toFixed(4)}`,
+                              'Avoided in bucket',
+                            ]
                       }
                     />
                     <Area

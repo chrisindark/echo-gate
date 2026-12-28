@@ -98,7 +98,7 @@ class JSONFormatter(logging.Formatter):
         super().__init__(datefmt=datefmt)
         self.service_name = service_name or os.getenv("SERVICE_NAME", "")
         self.environment = environment or os.getenv(
-            "PYTHON_ENV", os.getenv("ENVIRONMENT", "local")
+            "PYTHON_ENV", os.getenv("ENVIRONMENT", "development")
         )
 
         if colorize is None:
@@ -111,7 +111,7 @@ class JSONFormatter(logging.Formatter):
                 self.colorize = (
                     hasattr(sys.stdout, "isatty")
                     and sys.stdout.isatty()
-                    and self.environment == "local"
+                    and self.environment == "development"
                 )
         else:
             self.colorize = colorize
@@ -261,7 +261,7 @@ def setup_logger(
         env_level = os.getenv("LOG_LEVEL")
         if env_level:
             log_level = getattr(logging, env_level.upper(), logging.INFO)
-        elif os.getenv("PYTHON_ENV", "local") == "local":
+        elif os.getenv("PYTHON_ENV", "development") == "development":
             log_level = logging.DEBUG
         else:
             log_level = logging.INFO

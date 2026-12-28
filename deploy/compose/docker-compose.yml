@@ -2,10 +2,14 @@ name: echo-gate
 #
 # Echo Gate self-hosting compose.
 #
-# No host ports are published. All services listen only on the shared external
+# Every published port is bound to loopback (127.0.0.1) only: gateway 8000,
+# UI 3000, Postgres 5432, Redis 6379, Qdrant 6333. Override the host-side ports
+# with GATEWAY_HOST_PORT / WEB_HOST_PORT / POSTGRES_HOST_PORT /
+# REDIS_HOST_PORT / QDRANT_HOST_PORT. All services join the shared external
 # network `echo-gate-net`, created by deploy/compose/setup.sh (or manually with
-# `docker network create echo-gate-net`). Reach them from another container on
-# that network or with `docker compose exec`.
+# `docker network create echo-gate-net`). Containers on that network reach each
+# other by service name; from the host use http://localhost:8000 (gateway) and
+# http://localhost:3000 (UI).
 #
 # Profiles gate every service — nothing starts without a profile:
 #
@@ -15,9 +19,9 @@ name: echo-gate
 #
 # The gateway refuses to start without the inference platform (dense
 # embeddings, reranking, NLI over HTTP). That is a separate compose project
-# with its own lifecycle:
+# with its own lifecycle, creating the container `echo-gate-inference`:
 #
-#   docker compose -f ../../inference-platform/deploy/compose/inference-native.yml up -d
+#   docker compose -f ../../inference-platform/deploy/compose/inference-native.yml up -d --build
 #
 # Or run ./setup.sh in this directory, which does the full bring-up
 # (inference, compose profiles, migrations, admin key).
@@ -26,8 +30,8 @@ services:
   qdrant:
     profiles: ["core"]
     image: qdrant/qdrant:v1.13.2
-    expose:
-      - "6333"
+    ports:
+      - "127.0.0.1:${QDRANT_HOST_PORT:-6333}:6333"
     volumes:
       - qdrant_data:/qdrant/storage
     restart: always
@@ -37,8 +41,8 @@ services:
   redis:
     profiles: ["core"]
     image: redis:7-alpine
-    expose:
-      - "6379"
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     restart: always
     networks:
       - echo-gate-net
@@ -47,8 +51,8 @@ services:
     profiles: ["core"]
     # pgvector/pgvector:pg17 currently ships PostgreSQL 17.12, matching Supabase.
     image: pgvector/pgvector:pg17
-    expose:
-      - "5432"
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
@@ -68,8 +72,18 @@ services:
     profiles: ["core"]
     build:
       context: ../..
-    expose:
-      - "8000"
+    ports:
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-8000}:8000"
+    # Use api/app/.env.development when present (same file as host-native uvicorn),
+    # otherwise the compose-local .env; container-network hostnames still win
+    # through `environment` below.
+    env_file:
+      - path: .env
+        required: false
+      - path: ../../api/app/.env
+        required: false
+      - path: ../../api/app/.env.development
+        required: false
     environment:
       # Dense embeddings, reranking, relevance and NLI come from the shared
       # inference platform, which is its own compose project so it can scale and
@@ -84,16 +98,9 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
       - DATABASE_URL=postgresql+psycopg://echo_gate_app:echo_gate_app@postgres:5432/echo_gate
       - DATABASE_URL_READ=postgresql+psycopg://echo_gate_app:echo_gate_app@postgres:5432/echo_gate
-      - EMBEDDING_MODEL_NAME=${EMBEDDING_MODEL_NAME:-BAAI/bge-small-en-v1.5}
+      - DIRECT_URL=postgresql://postgres:postgres@postgres:5432/echo_gate
+      - MIGRATION_DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/echo_gate
       - OLLAMA_URL=${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}
-      - LLM_PROVIDER_TIMEOUT_SECONDS=${LLM_PROVIDER_TIMEOUT_SECONDS:-120.0}
-      - USE_FALLBACK_LLM=${USE_FALLBACK_LLM:-false}
-      # Provider keys the user placed in .env workdir resolution.
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GROQ_API_KEY=${GROQ_API_KEY:-}
-      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
-      - CLAUDE_API_KEY=${CLAUDE_API_KEY:-}
     depends_on:
       qdrant:
         condition: service_started
@@ -109,6 +116,13 @@ services:
     profiles: ["core"]
     build:
       context: ../..
+    env_file:
+      - path: .env
+        required: false
+      - path: ../../api/app/.env
+        required: false
+      - path: ../../api/app/.env.development
+        required: false
     environment:
       # Dense embeddings, reranking, relevance and NLI come from the shared
       # inference platform, which is its own compose project so it can scale and
@@ -139,8 +153,14 @@ services:
     profiles: ["core"]
     build:
       context: ../..
+    env_file:
+      - path: .env
+        required: false
+      - path: ../../api/app/.env
+        required: false
+      - path: ../../api/app/.env.development
+        required: false
     environment:
-      - PYTHON_ENV=production
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
@@ -159,9 +179,15 @@ services:
     build:
       context: ../../web
       args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://echo-gate:8000}
-    expose:
-      - "3000"
+        # Inlined into the browser bundle at build time. The browser runs on
+        # the host, so it reaches the gateway on the loopback-published port.
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+        NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS: ${NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS:-}
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
     restart: always
     networks:
       - echo-gate-net

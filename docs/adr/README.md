@@ -11,5 +11,5 @@ queue) — see the Tracking column.
 | **0001** | [Fail-Open Semantic Caching Policy](0001-fail-open-semantic-cache.md)             | Accepted | 2026-10-15 | — (implemented)                                    |
 | **0002** | [Out-of-Process HTTP Inference Platform](0002-http-inference-platform.md)         | Accepted | 2026-10-18 | — (implemented)                                    |
 | **0003** | [Postgres RLS Multi-Tenancy](0003-postgres-rls-tenancy.md)                         | Accepted | 2026-10-20 | — (implemented)                                    |
-| **0004** | [Optional pgvector Cache Backend (dense-first)](0004-pgvector-cache-backend.md)   | Accepted | 2026-11-20 | ROADMAP Phase 9 (Phase 1 implemented; hybrid deferred) |
+| **0004** | [Optional pgvector Cache Backend (dense + FTS hybrid)](0004-pgvector-cache-backend.md) | Accepted | 2026-11-20 | ROADMAP Phase 9 (dense + hybrid FTS/RRF implemented) |
 | **0005** | [Per-Tenant BYOK Provider Credentials](0005-byok-provider-credentials.md)         | Accepted | 2026-11-30 | ROADMAP Phase 8.2 residuals (security review, KEK rotation) |

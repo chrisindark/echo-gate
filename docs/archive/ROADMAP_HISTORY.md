@@ -449,7 +449,8 @@ eviction, conformal calibration, and dataset export all landed (2026-11-04).
   `/search/rrf` require `cache:read` and run their blocking Qdrant/BM25 calls in
   `asyncio.to_thread`; `QdrantSearchRequest.threshold` is finally applied
   (dense result set, and the dense prefetch branches for RRF, whose fused score
-  is a rank score). `mcp-bridge/` sends `X-Admin-Key` for its cache diagnostic.
+  is a rank score). `mcp-bridge/` sends `X-Admin-Key` for its cache diagnostic
+  (dev bridge retired/deleted 2026-12-24; see `docs/ROADMAP.md`).
 
 ---
 

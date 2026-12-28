@@ -347,3 +347,299 @@ def test_latency_metrics_duration_buckets(session):
         lat = service.get_latency_metrics(start_time=base, end_time=base + dur)
         assert lat.total_requests >= 0
         assert len(lat.time_series) > 0
+
+
+# --- bounded metadata group-by ---------------------------------------------
+
+
+def _seed_metadata(session):
+    """Two tenants, four tags, plus one untagged usage/trace pair each."""
+    common = {
+        "app": "checkout",
+        "agent": "billing",
+        "workflow": "refund",
+        "customer_id": "cust-1",
+    }
+    support = {
+        "app": "support",
+        "agent": "helpdesk",
+        "workflow": "ticket",
+        "customer_id": "cust-2",
+    }
+    session.add_all(
+        [
+            GatewayRequestLog(
+                query_text="llm checkout",
+                routing_decision="LLM",
+                latency_ms=100,
+                tenant_id="acme",
+                metadata_=common,
+                created_at=datetime(2026, 1, 1, 10, 5, tzinfo=UTC),
+            ),
+            GatewayRequestLog(
+                query_text="cache checkout",
+                routing_decision="REDIS_EXACT",
+                latency_ms=20,
+                tenant_id="acme",
+                metadata_=common,
+                created_at=datetime(2026, 1, 1, 10, 6, tzinfo=UTC),
+            ),
+            GatewayRequestLog(
+                query_text="support",
+                routing_decision="LLM",
+                latency_ms=40,
+                tenant_id="acme",
+                metadata_=support,
+                created_at=datetime(2026, 1, 1, 10, 7, tzinfo=UTC),
+            ),
+            GatewayRequestLog(
+                query_text="untagged",
+                routing_decision="LLM",
+                latency_ms=10,
+                tenant_id="acme",
+                created_at=datetime(2026, 1, 1, 10, 8, tzinfo=UTC),
+            ),
+            GatewayRequestLog(
+                query_text="other tenant",
+                routing_decision="LLM",
+                latency_ms=999,
+                tenant_id="other",
+                metadata_={**common, "app": "other-app"},
+                created_at=datetime(2026, 1, 1, 10, 9, tzinfo=UTC),
+            ),
+        ]
+    )
+    session.add_all(
+        [
+            LlmUsageLog(
+                service_name="openai",
+                model="gpt-4o-mini",
+                caller_service_name="tests",
+                tenant_id="acme",
+                metadata_=common,
+                total_tokens=100,
+                cost=0.5,
+                created_at=datetime(2026, 1, 1, 10, 10, tzinfo=UTC),
+            ),
+            LlmUsageLog(
+                service_name="openai",
+                model="gpt-4o-mini",
+                caller_service_name="tests",
+                tenant_id="acme",
+                metadata_=common,
+                total_tokens=50,
+                cost=0.25,
+                created_at=datetime(2026, 1, 1, 10, 11, tzinfo=UTC),
+            ),
+            LlmUsageLog(
+                service_name="openai",
+                model="gpt-4o-mini",
+                caller_service_name="tests",
+                tenant_id="acme",
+                metadata_=support,
+                total_tokens=10,
+                cost=0.1,
+                created_at=datetime(2026, 1, 1, 10, 12, tzinfo=UTC),
+            ),
+            LlmUsageLog(
+                service_name="openai",
+                model="gpt-4o-mini",
+                caller_service_name="tests",
+                tenant_id="acme",
+                total_tokens=5,
+                cost=0.05,
+                created_at=datetime(2026, 1, 1, 10, 13, tzinfo=UTC),
+            ),
+            LlmUsageLog(
+                service_name="openai",
+                model="gpt-4o-mini",
+                caller_service_name="tests",
+                tenant_id="other",
+                metadata_={**common, "app": "other-app"},
+                total_tokens=999,
+                cost=9.0,
+                created_at=datetime(2026, 1, 1, 10, 14, tzinfo=UTC),
+            ),
+        ]
+    )
+    session.commit()
+
+
+def test_metadata_breakdown_splits_spend_and_latency_by_app(session):
+    _seed_metadata(session)
+    data = AnalyticsService(session).get_dashboard_data(
+        start_time=START, end_time=END, tenant_id="acme", group_by="app"
+    )
+
+    assert data.metadata_group_by == "app"
+    by_value = {item.value: item for item in data.metadata_breakdown}
+    assert set(by_value) == {"checkout", "support", None}
+
+    checkout = by_value["checkout"]
+    assert checkout.requests == 2
+    assert checkout.total_cost == pytest.approx(0.75)
+    assert checkout.total_tokens == 150
+    assert checkout.avg_latency_ms == pytest.approx(60.0)
+    assert checkout.cache_hits == 1
+    assert checkout.cache_hit_rate == pytest.approx(50.0)
+
+    support = by_value["support"]
+    assert support.requests == 1
+    assert support.total_cost == pytest.approx(0.1)
+    assert support.total_tokens == 10
+    assert support.avg_latency_ms == pytest.approx(40.0)
+    assert support.cache_hits == 0
+
+    untagged = by_value[None]
+    assert untagged.requests == 1
+    assert untagged.total_cost == pytest.approx(0.05)
+    assert untagged.avg_latency_ms == pytest.approx(10.0)
+
+    # Other tenant rows never bleed into the acme grouping.
+    assert "other-app" not in by_value
+    assert data.metadata_breakdown[0].value == "checkout"  # most spend first
+
+
+@pytest.mark.parametrize(
+    "tag,expected_values",
+    [
+        ("agent", {"billing", "helpdesk", None}),
+        ("workflow", {"refund", "ticket", None}),
+        ("customer_id", {"cust-1", "cust-2", None}),
+    ],
+)
+def test_metadata_breakdown_supports_each_bounded_tag(session, tag, expected_values):
+    _seed_metadata(session)
+    response = AnalyticsService(session).get_metadata_breakdown(
+        group_by=tag, start_time=START, end_time=END, tenant_id="acme"
+    )
+    assert response.group_by == tag
+    assert {item.value for item in response.items} == expected_values
+    assert all(item.group_by == tag for item in response.items)
+
+
+def test_metadata_breakdown_rejects_unbounded_group_by(session):
+    with pytest.raises(ValueError, match="Unsupported metadata group_by"):
+        AnalyticsService(session).get_metadata_breakdown(group_by="email")
+
+
+def test_dashboard_can_omit_metadata_breakdown(session):
+    _seed_metadata(session)
+    data = AnalyticsService(session).get_dashboard_data(
+        start_time=START, end_time=END, tenant_id="acme", group_by=None
+    )
+    assert data.metadata_group_by is None
+    assert data.metadata_breakdown == []
+
+
+# --- unpriced bucket (cost_known=false) ------------------------------------
+
+
+def test_unpriced_bucket_surfaces_cost_unknown_requests(session):
+    session.add_all(
+        [
+            LlmUsageLog(
+                service_name="openai",
+                model="gpt-4o-mini",
+                caller_service_name="tests",
+                tenant_id="acme",
+                total_tokens=100,
+                cost=0.2,
+                extra_metadata={"cost_known": True},
+                created_at=datetime(2026, 1, 1, 10, 1, tzinfo=UTC),
+            ),
+            LlmUsageLog(
+                service_name="mystery",
+                model="mystery-model",
+                caller_service_name="tests",
+                tenant_id="acme",
+                total_tokens=40,
+                cost=0.0,
+                created_at=datetime(2026, 1, 1, 10, 2, tzinfo=UTC),
+            ),
+            LlmUsageLog(
+                service_name="groq",
+                model="llama-unpriced",
+                caller_service_name="tests",
+                tenant_id="acme",
+                total_tokens=30,
+                cost=0.0,
+                created_at=datetime(2026, 1, 1, 10, 3, tzinfo=UTC),
+            ),
+            LlmUsageLog(
+                service_name="openai",
+                model="gpt-4o-mini",
+                caller_service_name="tests",
+                tenant_id="acme",
+                total_tokens=10,
+                cost=0.0,
+                extra_metadata={"cost_known": False},
+                created_at=datetime(2026, 1, 1, 10, 4, tzinfo=UTC),
+            ),
+            # Explicit zero price in the catalog is known-priced, not unpriced.
+            LlmUsageLog(
+                service_name="ollama",
+                model="llama3",
+                caller_service_name="tests",
+                tenant_id="acme",
+                total_tokens=20,
+                cost=0.0,
+                created_at=datetime(2026, 1, 1, 10, 5, tzinfo=UTC),
+            ),
+            LlmUsageLog(
+                service_name="openrouter",
+                model="openrouter/free",
+                caller_service_name="tests",
+                tenant_id="acme",
+                total_tokens=5,
+                cost=0.0,
+                created_at=datetime(2026, 1, 1, 10, 6, tzinfo=UTC),
+            ),
+            # Other tenant's unpriced row must not leak into the acme bucket.
+            LlmUsageLog(
+                service_name="mystery",
+                model="mystery-model",
+                caller_service_name="tests",
+                tenant_id="other",
+                total_tokens=999,
+                cost=0.0,
+                created_at=datetime(2026, 1, 1, 10, 7, tzinfo=UTC),
+            ),
+        ]
+    )
+    session.commit()
+    data = AnalyticsService(session).get_dashboard_data(
+        start_time=START, end_time=END, tenant_id="acme", group_by=None
+    )
+
+    assert data.unpriced.requests == 3
+    assert data.unpriced.total_tokens == 80
+    by_model = {item.model: item for item in data.unpriced.models}
+    assert set(by_model) == {"mystery-model", "llama-unpriced", "gpt-4o-mini"}
+    assert by_model["mystery-model"].provider == "mystery"
+    assert by_model["mystery-model"].requests == 1
+    assert by_model["mystery-model"].total_tokens == 40
+    assert by_model["gpt-4o-mini"].requests == 1
+
+    assert data.kpis.unpriced_requests == 3
+    assert data.kpis.unpriced_tokens == 80
+    # Known spend is still only the priced usage; unpriced rows add no fake $0.
+    assert data.kpis.total_cost == pytest.approx(0.2)
+
+    breakdown = {(item.provider, item.model): item for item in data.model_breakdown}
+    assert breakdown[("mystery", "mystery-model")].cost_known is False
+    assert breakdown[("groq", "llama-unpriced")].cost_known is False
+    assert breakdown[("ollama", "llama3")].cost_known is True
+    assert breakdown[("openrouter", "openrouter/free")].cost_known is True
+    assert breakdown[("openai", "gpt-4o-mini")].cost_known is True
+
+
+def test_unpriced_bucket_is_empty_when_all_usage_is_priced(session):
+    _seed_metadata(session)
+    data = AnalyticsService(session).get_dashboard_data(
+        start_time=START, end_time=END, tenant_id="acme", group_by=None
+    )
+    assert data.unpriced.requests == 0
+    assert data.unpriced.total_tokens == 0
+    assert data.unpriced.models == []
+    assert data.kpis.unpriced_requests == 0
