@@ -52,6 +52,9 @@ class EchoGateHeaders:
     RATE_LIMIT_LIMIT_REQUESTS = "X-RateLimit-Limit-Requests"
     RATE_LIMIT_REMAINING_REQUESTS = "X-RateLimit-Remaining-Requests"
     RATE_LIMIT_RESET_REQUESTS = "X-RateLimit-Reset-Requests"
+    RATE_LIMIT_LIMIT = "X-RateLimit-Limit"
+    RATE_LIMIT_REMAINING = "X-RateLimit-Remaining"
+    RATE_LIMIT_RESET = "X-RateLimit-Reset"
     RATE_LIMIT_LIMIT_TOKENS = "X-RateLimit-Limit-Tokens"
     RATE_LIMIT_REMAINING_TOKENS = "X-RateLimit-Remaining-Tokens"
     RATE_LIMIT_RESET_TOKENS = "X-RateLimit-Reset-Tokens"
@@ -83,6 +86,9 @@ class EchoGateHeaders:
         RATE_LIMIT_LIMIT_REQUESTS,
         RATE_LIMIT_REMAINING_REQUESTS,
         RATE_LIMIT_RESET_REQUESTS,
+        RATE_LIMIT_LIMIT,
+        RATE_LIMIT_REMAINING,
+        RATE_LIMIT_RESET,
         RATE_LIMIT_LIMIT_TOKENS,
         RATE_LIMIT_REMAINING_TOKENS,
         RATE_LIMIT_RESET_TOKENS,
@@ -195,6 +201,8 @@ class ErrorCode:
     INFERENCE_UNAVAILABLE = "inference_unavailable"
     INFERENCE_INVALID_REQUEST = "inference_invalid_request"
     INTERNAL_ERROR = "internal_error"
+    REQUEST_RATE_LIMITED = "request_rate_limited"
+    REQUEST_BODY_TOO_LARGE = "request_body_too_large"
 
 
 # =====================================================================

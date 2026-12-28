@@ -148,6 +148,17 @@ class Config:
                 "http://web:3000",
             ]
         self.CORS_ALLOW_CREDENTIALS = _bool_env("CORS_ALLOW_CREDENTIALS", True)
+        self.SECURITY_HEADERS_ENABLED = _bool_env("SECURITY_HEADERS_ENABLED", True)
+        self.REQUEST_RATE_LIMIT_ENABLED = _bool_env("REQUEST_RATE_LIMIT_ENABLED", True)
+        self.REQUEST_RATE_LIMIT_MAX_REQUESTS = max(
+            1, _int_env("REQUEST_RATE_LIMIT_MAX_REQUESTS", 600)
+        )
+        self.REQUEST_RATE_LIMIT_WINDOW_SECONDS = max(
+            1, _int_env("REQUEST_RATE_LIMIT_WINDOW_SECONDS", 60)
+        )
+        self.MAX_REQUEST_BODY_BYTES = max(
+            0, _int_env("MAX_REQUEST_BODY_BYTES", 4 * 1024 * 1024)
+        )
 
         # Supabase & Control-Plane Authentication
         self.SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()

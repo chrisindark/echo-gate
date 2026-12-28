@@ -18,6 +18,9 @@ from app.core.idempotency import IdempotencyMiddleware
 from app.core.logger import setup_logger
 from app.core.middlewares import (
     CorrelationIdMiddleware,
+    RequestBodyLimitMiddleware,
+    RequestRateLimitMiddleware,
+    SecurityHeadersMiddleware,
     TenantContextMiddleware,
     UserMiddleware,
 )
@@ -204,6 +207,18 @@ app.add_middleware(UserMiddleware)
 # identity is resolved, but before route dependencies consume quota.
 app.add_middleware(IdempotencyMiddleware)
 app.add_middleware(TenantContextMiddleware)
+# Generic request shield: enforce body size and per-IP throttling before
+# identity resolution, but inside CORS so throttled responses still carry CORS
+# headers. Health/metrics/docs are exempt in the rate limiter.
+app.add_middleware(
+    RequestBodyLimitMiddleware, max_body_bytes=config.MAX_REQUEST_BODY_BYTES
+)
+app.add_middleware(
+    RequestRateLimitMiddleware,
+    enabled=config.REQUEST_RATE_LIMIT_ENABLED,
+    max_requests=config.REQUEST_RATE_LIMIT_MAX_REQUESTS,
+    window_seconds=config.REQUEST_RATE_LIMIT_WINDOW_SECONDS,
+)
 # Security: CORS configuration defaults to local web playground origins;
 # wildcard origins ("*") automatically disable allow_credentials to comply with browser CORS specs.
 cors_origins = config.CORS_ORIGINS
@@ -221,6 +236,7 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=list(EchoGateHeaders.EXPOSED_CORS_HEADERS),
 )
+app.add_middleware(SecurityHeadersMiddleware, enabled=config.SECURITY_HEADERS_ENABLED)
 # Admin audit trail: writes one row per successful privileged action.
 # Registered before CorrelationIdMiddleware so correlation stays outermost
 # (it stamps scope["correlation_id"], which the audit row reads).

@@ -55,9 +55,9 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(
       const el = innerRef.current;
       if (!el) return;
       el.style.height = 'auto';
-      const max = MAX_ROWS * LINE_HEIGHT + 16;
+      const max = MAX_ROWS * LINE_HEIGHT + 12;
       const next = Math.min(el.scrollHeight, max);
-      el.style.height = `${Math.max(44, next)}px`;
+      el.style.height = `${Math.max(40, next)}px`;
       el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
     }, []);
 
@@ -85,7 +85,7 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(
     return (
       <div
         className={cn(
-          'rounded-2xl border border-border bg-card shadow-sm transition-shadow focus-within:ring-1 focus-within:ring-primary/50',
+          'rounded-xl border border-border bg-card shadow-sm transition-shadow focus-within:ring-1 focus-within:ring-primary/50',
           className
         )}
       >
@@ -98,21 +98,21 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(
             placeholder={placeholder}
             disabled={disabled}
             rows={1}
-            className="w-full resize-none bg-transparent px-3 py-2.5 pr-10 text-sm text-foreground placeholder:text-muted-foreground outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            style={{ minHeight: 44 }}
+            className="w-full resize-none bg-transparent px-2.5 py-2 pr-9 text-sm text-foreground placeholder:text-muted-foreground outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            style={{ minHeight: 40 }}
           />
           {value && !loading && (
             <button
               type="button"
               onClick={() => onChange('')}
-              className="absolute right-3 top-3 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="absolute right-2.5 top-2.5 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               aria-label="Clear input"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
-        <div className="flex items-center justify-between gap-2 border-t border-border/60 px-2.5 py-1.5">
+        <div className="flex items-center justify-between gap-2 border-t border-border/60 px-2 py-1">
           <span className="min-w-0 truncate text-[11px] text-muted-foreground">
             {hint ?? 'Enter to send · Shift+Enter for newline'}
           </span>
@@ -126,7 +126,7 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(
               <button
                 type="button"
                 onClick={onStop}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-card border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-card border border-border px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
               >
                 <Square className="h-3.5 w-3.5 fill-destructive text-destructive" />
                 Stop
@@ -137,7 +137,7 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(
                 onClick={onSubmit}
                 disabled={!canSend}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                  'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors',
                   canSend
                     ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                     : 'cursor-not-allowed bg-muted text-muted-foreground'

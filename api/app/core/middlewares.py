@@ -1,11 +1,14 @@
 import asyncio
 import logging
+import math
+import re
 import time
 import uuid
 
 from starlette.datastructures import Headers, MutableHeaders
 
-from app.core.constants import EchoGateHeaders
+from app.core.constants import EchoGateHeaders, ErrorCode
+from app.core.error_envelopes import build_gateway_error_response
 from app.core.identity import (
     API_KEY_HEADER,
     AUTHORIZATION_HEADER,
@@ -17,6 +20,262 @@ from app.core.rls import ANONYMOUS_TENANT, rls_context
 from app.core.telemetry import correlation_trace_id, trace_context_from_id, trace_span
 
 logger = logging.getLogger(__name__)
+
+_DOCS_PATHS = ("/docs", "/redoc", "/coverage")
+_API_CSP = (
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
+_DOCS_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; "
+    "font-src 'self' data:; connect-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+)
+
+_MAX_RATE_LIMIT_BUCKETS = 10_000
+_RATE_LIMIT_EXEMPT_PATHS = frozenset({"/", "/metrics", "/openapi.json"})
+SAFE_CORRELATION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def get_client_ip(scope, headers: Headers) -> str:
+    """Resolve the caller address from the proxy hop, then the socket peer."""
+    forwarded_for = headers.get("x-forwarded-for")
+    if forwarded_for:
+        first = forwarded_for.split(",")[0].strip()
+        if first:
+            return first
+    client = scope.get("client")
+    if client:
+        return client[0]
+    return "unknown"
+
+
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware adding defensive HTTP response headers."""
+
+    def __init__(self, app, enabled: bool = True) -> None:
+        self.app = app
+        self.enabled = enabled
+
+    async def __call__(self, scope, receive, send) -> None:
+        if not self.enabled or scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "/")
+        csp = (
+            _DOCS_CSP
+            if path.startswith(_DOCS_PATHS) or path.startswith("/docs/")
+            else _API_CSP
+        )
+
+        async def send_wrapper(message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                defaults = {
+                    "X-Content-Type-Options": "nosniff",
+                    "X-Frame-Options": "DENY",
+                    "Referrer-Policy": "strict-origin-when-cross-origin",
+                    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+                    "X-DNS-Prefetch-Control": "off",
+                    "Strict-Transport-Security": "max-age=31536000",
+                    "Content-Security-Policy": csp,
+                }
+                for name, value in defaults.items():
+                    if name not in headers:
+                        headers[name] = value
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+class RequestRateLimitMiddleware:
+    """Bounded in-memory fixed-window rate limiter keyed by client IP.
+
+    Best-effort per instance: multi-instance/serverless deployments should pair
+    this with an edge/WAF limiter for a global ceiling.
+    """
+
+    def __init__(
+        self,
+        app,
+        *,
+        enabled: bool = True,
+        max_requests: int = 600,
+        window_seconds: int = 60,
+    ) -> None:
+        self.app = app
+        self.enabled = enabled
+        self.max_requests = max(1, max_requests)
+        self.window_seconds = max(1, window_seconds)
+        self._buckets: dict[str, tuple[int, float]] = {}
+        self._overflow: tuple[int, float] | None = None
+
+    @staticmethod
+    def _is_exempt(path: str, method: str) -> bool:
+        if method == "OPTIONS":
+            return True
+        if path in _RATE_LIMIT_EXEMPT_PATHS:
+            return True
+        return (
+            path.startswith("/api/v1/health")
+            or path.startswith("/health")
+            or path.startswith(_DOCS_PATHS)
+            or path.startswith("/docs/")
+        )
+
+    def _acquire(self, key: str, now: float) -> tuple[int, float]:
+        bucket = self._buckets.get(key)
+        if bucket is not None and bucket[1] <= now:
+            bucket = None
+        if bucket is None:
+            if len(self._buckets) >= _MAX_RATE_LIMIT_BUCKETS:
+                self._evict_expired(now)
+            if len(self._buckets) < _MAX_RATE_LIMIT_BUCKETS:
+                bucket = (0, now + self.window_seconds)
+                self._buckets[key] = bucket
+            else:
+                if self._overflow is None or self._overflow[1] <= now:
+                    self._overflow = (0, now + self.window_seconds)
+                bucket = self._overflow
+        count, expires_at = bucket
+        count += 1
+        updated = (count, expires_at)
+        if bucket is self._overflow or key not in self._buckets:
+            self._overflow = updated
+        else:
+            self._buckets[key] = updated
+        return updated
+
+    def _evict_expired(self, now: float) -> None:
+        expired = [key for key, (_, exp) in self._buckets.items() if exp <= now]
+        for key in expired:
+            self._buckets.pop(key, None)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if not self.enabled or scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "/")
+        method = scope.get("method", "GET")
+        if self._is_exempt(path, method):
+            await self.app(scope, receive, send)
+            return
+
+        headers = Headers(scope=scope)
+        now = time.monotonic()
+        count, expires_at = self._acquire(get_client_ip(scope, headers), now)
+        reset_seconds = max(1, math.ceil(expires_at - now))
+        remaining = max(0, self.max_requests - count)
+        limiter_headers = {
+            EchoGateHeaders.RATE_LIMIT_LIMIT: str(self.max_requests),
+            EchoGateHeaders.RATE_LIMIT_REMAINING: str(remaining),
+            EchoGateHeaders.RATE_LIMIT_RESET: str(reset_seconds),
+        }
+        if count > self.max_requests:
+            limiter_headers[EchoGateHeaders.RETRY_AFTER] = str(reset_seconds)
+            response = build_gateway_error_response(
+                path,
+                429,
+                "Rate limit exceeded. Retry later.",
+                code=ErrorCode.REQUEST_RATE_LIMITED,
+                headers=limiter_headers,
+            )
+            await response(scope, receive, send)
+            return
+
+        async def send_wrapper(message) -> None:
+            if message["type"] == "http.response.start":
+                resp_headers = MutableHeaders(scope=message)
+                for name, value in limiter_headers.items():
+                    resp_headers[name] = value
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+class RequestBodyLimitMiddleware:
+    """Reject requests whose body exceeds ``max_body_bytes`` with HTTP 413."""
+
+    def __init__(self, app, *, max_body_bytes: int = 4 * 1024 * 1024) -> None:
+        self.app = app
+        self.max_body_bytes = max(0, max_body_bytes)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if self.max_body_bytes <= 0 or scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "/")
+        headers = Headers(scope=scope)
+        content_length = headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > self.max_body_bytes:
+                    await self._reject(scope, receive, send, path)
+                    return
+            except ValueError:
+                pass
+
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                if message["type"] == "http.disconnect":
+                    break
+                continue
+            body = message.get("body", b"")
+            total += len(body)
+            if total > self.max_body_bytes:
+                await self._reject(scope, receive, send, path)
+                return
+            if body:
+                chunks.append(body)
+            if not message.get("more_body", False):
+                break
+
+        body_bytes = b"".join(chunks)
+        replayed = False
+
+        async def replay_receive():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {
+                    "type": "http.request",
+                    "body": body_bytes,
+                    "more_body": False,
+                }
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
+
+    async def _reject(self, scope, receive, send, path: str) -> None:
+        response = build_gateway_error_response(
+            path,
+            413,
+            f"Request body exceeds the {self.max_body_bytes} byte limit.",
+            code=ErrorCode.REQUEST_BODY_TOO_LARGE,
+        )
+        await response(scope, receive, send)
+
+
+def resolve_safe_header_id(headers: Headers, name: str) -> str | None:
+    """Return a validated incoming request/correlation id, or None.
+
+    Rejecting unsafe values keeps attacker-controlled header contents out of
+    log lines, response headers, trace ids, and fixed-width DB columns.
+    """
+    raw = headers.get(name)
+    if not raw:
+        return None
+    candidate = raw.strip()
+    if not SAFE_CORRELATION_ID_RE.fullmatch(candidate):
+        return None
+    return candidate
 
 
 class CorrelationIdMiddleware:
@@ -41,14 +300,18 @@ class CorrelationIdMiddleware:
             return
 
         headers = Headers(scope=scope)
-        request_id = headers.get("x-request-id") or str(uuid.uuid4())
-        correlation_id = headers.get("x-correlation-id") or request_id
+        request_id = resolve_safe_header_id(headers, "x-request-id") or str(
+            uuid.uuid4()
+        )
+        correlation_id = (
+            resolve_safe_header_id(headers, "x-correlation-id") or request_id
+        )
         trace_id = correlation_trace_id(correlation_id)
+        scope["correlation_id"] = correlation_id
 
         if trace_id is not None:
             scope["trace_id"] = trace_id
             scope["otel_trace_id"] = format(trace_id, "032x")
-            scope["correlation_id"] = correlation_id
 
         token = correlation_id_ctx_var.set(correlation_id)
 
@@ -99,14 +362,7 @@ class CorrelationIdMiddleware:
                 process_time = end_time - start_time
                 duration_ms = round(process_time * 1000, 2)
 
-                forwarded_for = headers.get("x-forwarded-for")
-                client = scope.get("client")
-                if forwarded_for:
-                    client_ip = forwarded_for.split(",")[0].strip()
-                elif client:
-                    client_ip = client[0]
-                else:
-                    client_ip = "unknown"
+                client_ip = get_client_ip(scope, headers)
 
                 http_version = scope.get("http_version", "1.1")
 

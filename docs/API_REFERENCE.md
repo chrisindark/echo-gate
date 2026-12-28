@@ -124,7 +124,7 @@ first failing field in `param` (OpenAI) or prefix it to the message. Any
 - `403` — a valid admin key lacks the scope the route requires.
 - `404` — resource not found on CRUD endpoints.
 - `409` — idempotency conflict: same key reused with a different request body, or same key already in progress.
-- `429` — RPM/TPM quota exceeded, or global/per-provider bulkhead shedding load.
+- `429` — RPM/TPM quota exceeded, generic per-IP request rate limit reached, or global/per-provider bulkhead shedding load.
 - `500` — unexpected controller error.
 - `503` — no candidate provider could answer (all targets failed, breaker open, or
   a stream broke after starting). Retryable `503`s carry `Retry-After`: the longest

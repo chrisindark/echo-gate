@@ -1379,8 +1379,8 @@ export default function ChatPage() {
       {/* Main Chat View */}
       <main className="flex-1 flex flex-col h-full relative bg-background overflow-hidden min-w-0">
         {/* Conversations Top Bar */}
-        <header className="h-12 md:h-14 border-b border-border bg-card/40 backdrop-blur-xs px-2.5 sm:px-3 md:px-4 flex items-center justify-between shrink-0 select-none">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-10 md:h-11 border-b border-border bg-card/40 backdrop-blur-xs px-2 sm:px-2.5 flex items-center justify-between shrink-0 select-none">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={handleToggleConversationSidebar}
@@ -1508,20 +1508,20 @@ export default function ChatPage() {
         {/* Message Feed */}
         <div
           ref={feedRef}
-          className="flex-1 overflow-y-auto px-2 py-3 sm:px-3 md:px-4 md:py-4 space-y-4 min-w-0"
+          className="flex-1 overflow-y-auto px-2 py-2 sm:px-3 md:px-4 md:py-2.5 space-y-2.5 min-w-0"
           aria-busy={loading}
         >
           {messages.length === 0 && !loading && (
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="h-full min-h-[50vh] flex flex-col items-center justify-center text-center max-w-full md:max-w-md mx-auto space-y-4"
+              className="h-full min-h-[50vh] flex flex-col items-center justify-center text-center max-w-full md:max-w-md mx-auto space-y-2"
             >
-              <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-2 shadow-inner">
-                <Sparkles className="w-8 h-8" />
+              <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary mb-1 shadow-inner">
+                <Sparkles className="w-6 h-6" />
               </div>
-              <h2 className="text-2xl font-bold">How can I help you?</h2>
-              <p className="text-muted-foreground text-sm leading-relaxed">
+              <h2 className="text-xl font-bold">How can I help you?</h2>
+              <p className="text-muted-foreground text-sm leading-normal">
                 Send a message to start a multi-turn conversation. Echo Gate
                 dynamically optimizes prompt tokens and leverages semantic
                 caching.
@@ -1529,7 +1529,7 @@ export default function ChatPage() {
             </motion.div>
           )}
 
-          <div className="max-w-3xl mx-auto space-y-4">
+          <div className="max-w-5xl mx-auto space-y-2.5">
             {messages.map((msg, msgIndex) => {
               if (msg.role === 'user') {
                 const isEditing = editingMessageId === msg.id;
@@ -1547,7 +1547,7 @@ export default function ChatPage() {
                     className="flex flex-col items-end gap-1 min-w-0"
                   >
                     {isEditing ? (
-                      <div className="w-full max-w-[96%] sm:max-w-[90%] rounded-xl rounded-tr-sm border border-primary/40 bg-card p-2.5 shadow-sm space-y-2">
+                      <div className="w-full max-w-[96%] sm:max-w-[90%] rounded-lg rounded-tr-sm border border-primary/40 bg-card p-2 shadow-sm space-y-1.5">
                         <textarea
                           value={editingDraft}
                           onChange={(e) => setEditingDraft(e.target.value)}
@@ -1569,7 +1569,7 @@ export default function ChatPage() {
                           )}
                           autoFocus
                           aria-label="Edit prompt"
-                          className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary/50 leading-relaxed"
+                          className="w-full resize-y rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary/50 leading-normal"
                         />
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] text-muted-foreground">
@@ -1608,7 +1608,7 @@ export default function ChatPage() {
                       </div>
                     ) : (
                       <>
-                        <div className="bg-primary text-primary-foreground px-3.5 py-2.5 rounded-xl rounded-tr-sm max-w-[92%] sm:max-w-[88%] min-w-0 text-sm sm:text-base shadow-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        <div className="bg-primary text-primary-foreground px-3 py-1.5 sm:py-2 rounded-lg rounded-tr-sm max-w-[92%] sm:max-w-[88%] min-w-0 text-sm sm:text-base shadow-sm leading-normal whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                           {msg.content}
                         </div>
                         <div className="flex items-center gap-1">
@@ -1674,7 +1674,7 @@ export default function ChatPage() {
                 >
                   <div
                     className={cn(
-                      'bg-card border px-3 py-3 sm:px-4 sm:py-3.5 rounded-xl rounded-tl-sm shadow-sm w-full min-w-0 space-y-2.5',
+                      'bg-card border px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-lg rounded-tl-sm shadow-sm w-full min-w-0 space-y-2',
                       msg.isError ? 'border-destructive/40' : 'border-border'
                     )}
                   >
@@ -1683,7 +1683,7 @@ export default function ChatPage() {
                       msg.latency !== null ||
                       msg.promptSavings ||
                       msg.modelUsed) && (
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-medium pb-2 border-b border-border/50">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium pb-1.5 border-b border-border/50">
                         {msg.cacheStatus && (
                           <div
                             className={cn(
@@ -1740,11 +1740,11 @@ export default function ChatPage() {
                     {msg.cacheInfo &&
                       (msg.cacheStatus === 'HIT' ||
                         msg.cacheStatus === 'DB RECOVERED') && (
-                        <div className="bg-muted/50 rounded-lg p-2.5 text-xs border border-border/50">
+                        <div className="bg-muted/50 rounded-lg p-2 text-xs border border-border/50">
                           <div className="flex items-center gap-1 text-muted-foreground font-semibold mb-1 uppercase tracking-wider text-[10px]">
                             <Tag className="w-3.5 h-3.5" /> Semantic Cache Match
                           </div>
-                          <div className="grid grid-cols-2 gap-2 text-muted-foreground text-[11px]">
+                          <div className="grid grid-cols-2 gap-1.5 text-muted-foreground text-[11px]">
                             <div>
                               <span className="opacity-70">Intent:</span>{' '}
                               <span className="text-foreground">
@@ -1765,7 +1765,7 @@ export default function ChatPage() {
 
                     <RoutingDiagnosticsBox
                       routing={msg.routing ?? null}
-                      className="mb-3"
+                      className="mb-2"
                     />
 
                     {/* Thinking / Reasoning Accordion */}
@@ -1787,7 +1787,7 @@ export default function ChatPage() {
                               )
                             );
                           }}
-                          className="w-full px-3 py-2 flex items-center justify-between text-xs text-violet hover:bg-violet-surface transition-colors cursor-pointer select-none"
+                          className="w-full px-2.5 py-1.5 flex items-center justify-between text-xs text-violet hover:bg-violet-surface transition-colors cursor-pointer select-none"
                         >
                           <div className="flex items-center gap-2">
                             <Brain className="w-4 h-4 text-violet" />
@@ -1822,7 +1822,7 @@ export default function ChatPage() {
                               exit={{ height: 0, opacity: 0 }}
                               transition={{ duration: 0.2 }}
                             >
-                              <div className="px-3 py-2.5 border-t border-violet-border text-xs text-violet whitespace-pre-wrap font-mono leading-relaxed bg-violet-surface max-h-56 overflow-y-auto">
+                              <div className="px-2.5 py-2 border-t border-violet-border text-xs text-violet whitespace-pre-wrap font-mono leading-normal bg-violet-surface max-h-56 overflow-y-auto">
                                 {msg.reasoningContent}
                                 {msg.isStreaming && (
                                   <motion.span
@@ -1865,7 +1865,7 @@ export default function ChatPage() {
                           )}
                           autoFocus
                           aria-label="Edit response"
-                          className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary/50 leading-relaxed"
+                          className="w-full resize-y rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary/50 leading-normal"
                         />
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] text-muted-foreground">
@@ -1997,7 +1997,7 @@ export default function ChatPage() {
                             />
                           </div>
                         </div>
-                        <pre className="p-3 rounded-xl bg-muted/40 border border-border/60 font-mono text-xs overflow-x-auto text-success whitespace-pre">
+                        <pre className="p-2.5 rounded-lg bg-muted/40 border border-border/60 font-mono text-xs overflow-x-auto text-success whitespace-pre">
                           <code>{formatted}</code>
                           {msg.isStreaming && (
                             <motion.span
@@ -2015,7 +2015,7 @@ export default function ChatPage() {
                           isStreaming={msg.isStreaming}
                         />
                         {!msg.isStreaming && msg.content && (
-                          <div className="mt-2 flex flex-wrap items-center justify-end gap-1">
+                          <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1">
                             {msg.rollbackMessages && (
                               <button
                                 type="button"
@@ -2081,7 +2081,7 @@ export default function ChatPage() {
 
         {/* Stop Generating Button */}
         {loading && stream && (
-          <div className="px-4 pt-2 flex justify-center">
+          <div className="px-2 pt-1 flex justify-center">
             <button
               onClick={handleStopStreaming}
               className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-card border border-border shadow-md hover:bg-muted text-xs font-medium text-foreground transition-all cursor-pointer"
@@ -2094,7 +2094,7 @@ export default function ChatPage() {
 
         {/* Jump to latest */}
         {!isNearBottom && (
-          <div className="px-4 pt-2 flex justify-center">
+          <div className="px-2 pt-1 flex justify-center">
             <button
               type="button"
               onClick={() => jumpToBottom('smooth')}
@@ -2106,18 +2106,18 @@ export default function ChatPage() {
         )}
 
         {/* Input Bar */}
-        <div className="px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:px-4 bg-gradient-to-t from-background via-background/95 to-transparent">
-          <div className="max-w-3xl mx-auto">
+        <div className="px-2 pb-[calc(0.375rem+env(safe-area-inset-bottom))] pt-1 sm:px-3 md:px-4 bg-gradient-to-t from-background via-background/95 to-transparent">
+          <div className="max-w-5xl mx-auto">
             {showContextWarning && contextUsage && (
               <div
                 className={cn(
-                  'mb-2.5 px-3.5 py-2.5 rounded-xl border text-xs flex items-start justify-between gap-3 shadow-sm',
+                  'mb-1.5 px-3 py-2 rounded-lg border text-xs flex items-start justify-between gap-2 shadow-sm',
                   contextUsage.level === 'critical'
                     ? 'bg-destructive/10 border-destructive/30 text-destructive'
                     : 'bg-warning-surface border-warning-border text-warning'
                 )}
               >
-                <div className="flex items-start gap-2 leading-relaxed">
+                <div className="flex items-start gap-2 leading-normal">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
                     <span className="font-semibold">
@@ -2180,7 +2180,7 @@ export default function ChatPage() {
               }
             />
 
-            <div className="flex flex-wrap items-center justify-between mt-2 px-1 gap-x-3 gap-y-1">
+            <div className="flex flex-wrap items-center justify-between mt-1 px-0.5 gap-x-3 gap-y-0.5">
               <span className="text-[11px] text-muted-foreground">
                 Echo Gate multi-turn conversation with semantic caching and
                 prompt token reduction.
@@ -2234,7 +2234,7 @@ export default function ChatPage() {
               }
               animate={
                 isDesktopParams
-                  ? { width: 320, opacity: 1 }
+                  ? { width: 280, opacity: 1 }
                   : { x: 0, opacity: 1 }
               }
               exit={
@@ -2246,9 +2246,9 @@ export default function ChatPage() {
               role="dialog"
               aria-modal={!isDesktopParams}
               aria-label="Conversation parameters"
-              className="flex flex-col border-l border-border bg-card shrink-0 h-full overflow-hidden fixed inset-y-0 right-0 z-50 w-[min(100vw,380px)] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[320px] lg:shadow-none"
+              className="flex flex-col border-l border-border bg-card shrink-0 h-full overflow-hidden fixed inset-y-0 right-0 z-50 w-[min(100vw,380px)] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[280px] lg:shadow-none"
             >
-              <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0">
+              <div className="h-11 border-b border-border px-3 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
                   <Settings2 className="w-4 h-4 text-primary" />
                   <span>Parameters</span>
@@ -2263,9 +2263,9 @@ export default function ChatPage() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 md:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-6">
+              <div className="flex-1 overflow-y-auto p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-4">
                 <div>
-                  <div className="space-y-4">
+                  <div className="space-y-3">
                     {modelsError ? (
                       <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-2">
                         <div className="flex items-start gap-2">
@@ -2350,7 +2350,7 @@ export default function ChatPage() {
                     )}
 
                     {!apiKey && !user && (
-                      <div className="p-2.5 rounded-lg border border-border/70 bg-muted/30 text-[11px] text-muted-foreground leading-relaxed">
+                      <div className="p-2 rounded-lg border border-border/70 bg-muted/30 text-[11px] text-muted-foreground leading-normal">
                         Anonymous access is limited to free-tier providers
                         (Groq, OpenRouter).{' '}
                         <Link

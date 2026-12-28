@@ -310,6 +310,41 @@ class TestCorrelationIdMiddleware(unittest.TestCase):
         self.assertEqual(str(parsed_uuid), gen_cid)
         self.assertEqual(captured_ctx_id, gen_cid)
 
+    def test_middleware_rejects_unsafe_or_oversized_ids(self):
+        app = FastAPI()
+        app.add_middleware(CorrelationIdMiddleware)
+
+        @app.get("/test-invalid")
+        def route():
+            return {"cid": get_correlation_id()}
+
+        client = TestClient(app)
+        for bad in ("bad value with spaces!", "x" * 65, "bad\tvalue"):
+            response = client.get("/test-invalid", headers={"x-correlation-id": bad})
+            self.assertEqual(response.status_code, 200)
+            cid = response.headers.get("x-correlation-id")
+            self.assertIsNotNone(cid)
+            self.assertEqual(str(uuid.UUID(cid)), cid)
+            self.assertEqual(response.json()["cid"], cid)
+
+    def test_invalid_request_id_falls_back_to_safe_uuid(self):
+        app = FastAPI()
+        app.add_middleware(CorrelationIdMiddleware)
+
+        @app.get("/test-invalid-request-id")
+        def route():
+            return {"cid": get_correlation_id()}
+
+        response = TestClient(app).get(
+            "/test-invalid-request-id",
+            headers={"x-request-id": "bad/req", "x-correlation-id": "cid-ok_1.2"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("x-correlation-id"), "cid-ok_1.2")
+        req_id = response.headers.get("x-request-id")
+        self.assertIsNotNone(req_id)
+        self.assertEqual(str(uuid.UUID(req_id)), req_id)
+
 
 if __name__ == "__main__":
     unittest.main()

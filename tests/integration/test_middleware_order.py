@@ -17,6 +17,9 @@ from app.core.identity import Identity
 from app.core.logger import get_correlation_id
 from app.core.middlewares import (
     CorrelationIdMiddleware,
+    RequestBodyLimitMiddleware,
+    RequestRateLimitMiddleware,
+    SecurityHeadersMiddleware,
     TenantContextMiddleware,
     UserMiddleware,
 )
@@ -34,7 +37,10 @@ def test_correlation_middleware_is_registered_outermost():
     assert [middleware.cls for middleware in app.user_middleware] == [
         CorrelationIdMiddleware,
         AdminAuditMiddleware,
+        SecurityHeadersMiddleware,
         CORSMiddleware,
+        RequestRateLimitMiddleware,
+        RequestBodyLimitMiddleware,
         TenantContextMiddleware,
         IdempotencyMiddleware,
         UserMiddleware,

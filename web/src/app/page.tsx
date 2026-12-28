@@ -88,7 +88,7 @@ export default function LandingPage() {
           <div className="space-y-4 max-w-3xl mx-auto">
             <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight text-foreground leading-[1.1]">
               Cut LLM Latency &amp; Spend{' '}
-              <span className="bg-gradient-to-r from-blue-400 via-indigo-400 to-emerald-400 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-sky-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">
                 Without Changing Your SDK
               </span>
             </h1>

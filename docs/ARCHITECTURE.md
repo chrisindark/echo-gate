@@ -35,7 +35,7 @@ api/app/
     dependencies.py           DependencyContainer: constructs/shares services
     database.py               SQLAlchemy engines/sessions (read + write)
     rls.py                    Postgres RLS GUC context (tenant/user/system)
-    middlewares.py            CorrelationId, User, TenantContext middleware
+    middlewares.py            CorrelationId, SecurityHeaders, RequestRateLimit, RequestBodyLimit, User, TenantContext middleware
     guards.py                 llm_quota_guard (RPM/TPM/budget enforcement),
                               ApiKeyAuthGuard (tenant; strict + optional modes),
                               AdminApiKeyGuard (scoped admin)

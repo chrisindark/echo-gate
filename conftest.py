@@ -13,6 +13,10 @@ _DEFAULTS = {
     # var themselves and instantiate Config() directly.
     "ANONYMOUS_ALLOWED_PROVIDERS": "*",
     "ALLOW_ANONYMOUS": "true",
+    "SECURITY_HEADERS_ENABLED": "true",
+    # Middleware-level request throttling is exercised in dedicated tests with
+    # a small limit; keeping it off here stops unrelated tests sharing a bucket.
+    "REQUEST_RATE_LIMIT_ENABLED": "false",
     "ENABLED_SURFACES": "all",
     "CACHE_MODE": "disabled",
     "INFERENCE_BASE_URL": "",
