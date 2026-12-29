@@ -107,16 +107,10 @@ DEFAULT_ALLOWED_MODELS: dict[str, list[str]] = {
     # where prompt and completion pricing are both $0). Audio-output models and
     # the tool-only ScaleDown endpoint are intentionally excluded.
     "openrouter": [
-        "z-ai/glm-5.3:free",
-        "~z-ai/glm-latest:free",
-        "google/gemma-4-26b-a4b-it:free",
         "google/gemma-4-31b-it:free",
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
         "nvidia/nemotron-3.5-lightning:free",
         "nvidia/nemotron-3.5-super-vl:free",
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "prime-intellect/intellect-4:free",
-        "particle-ai/particle-1:free",
         "recursive/flint-v1.1:free",
         "~recursive/flint-latest:free",
         "liquid/lfm-3-1.7b:free",
@@ -135,9 +129,7 @@ DEFAULT_MODEL_ALIASES: dict[str, list[dict[str, str]]] = {
     # Free-first ordering: strongest free models across OpenRouter and Groq,
     # with paid cheap fallbacks only when free providers are unavailable.
     "cheap": [
-        {"service": "openrouter", "model": "z-ai/glm-5.3:free"},
         {"service": "groq", "model": "openai/gpt-oss-120b"},
-        {"service": "openrouter", "model": "nvidia/nemotron-3-ultra-550b-a55b:free"},
         {"service": "groq", "model": "openai/gpt-oss-20b"},
         {"service": "google-genai", "model": "gemini-3.1-flash-lite"},
         {"service": "openai", "model": "gpt-4o-mini"},
@@ -146,6 +138,7 @@ DEFAULT_MODEL_ALIASES: dict[str, list[dict[str, str]]] = {
         {"service": "claude", "model": "claude-3-7-sonnet-20250219"},
         {"service": "google-genai", "model": "gemini-3.8-flash"},
         {"service": "openai", "model": "gpt-4o-mini"},
+        {"service": "groq", "model": "openai/gpt-oss-120b"},
     ],
 }
 
