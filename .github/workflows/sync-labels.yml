@@ -1,0 +1,35 @@
+name: Sync Dependabot Labels
+
+# Dependabot fails PR creation when a label referenced in
+# .github/dependabot.yml does not exist in the repository.
+# Keep this list in sync with the `labels:` entries there and
+# the labels applied by .github/workflows/dependabot-automation.yml.
+
+on:
+  push:
+    branches: [master, staging]
+    paths:
+      - ".github/dependabot.yml"
+      - ".github/workflows/dependabot-automation.yml"
+      - ".github/workflows/sync-labels.yml"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  sync-labels:
+    name: Ensure Dependabot labels exist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create or update Dependabot labels
+        run: |
+          gh label create dependencies --color 0366d6 --description "Pull requests that update dependencies" --force
+          gh label create security --color b60205 --description "Pull requests that update dependencies with security fixes" --force
+          gh label create python --color 3572A5 --description "Pull requests that update Python dependencies" --force
+          gh label create npm --color cb3837 --description "Pull requests that update Node/npm dependencies" --force
+          gh label create github-actions --color 2088ff --description "Pull requests that update GitHub Actions" --force
+          gh label create docker --color 2496ED --description "Pull requests that update Docker images" --force
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}

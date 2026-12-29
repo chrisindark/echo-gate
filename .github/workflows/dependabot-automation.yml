@@ -5,8 +5,9 @@ on:
     types: [opened, synchronize, reopened]
 
 permissions:
+  contents: read
   pull-requests: write
-  contents: write
+  issues: write
 
 jobs:
   dependabot:
