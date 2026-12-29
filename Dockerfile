@@ -4,7 +4,7 @@
 # Builds a virtualenv that contains only the gateway's *main* dependencies.
 # Poetry stays behind in this stage; the runtime image gets the venv and nothing
 # else (no poetry, no pip, no wheel cache).
-FROM python:3.11-slim AS deps
+FROM python:3.15-slim AS deps
 
 ENV PIP_NO_CACHE_DIR=1
 WORKDIR /build
@@ -34,7 +34,7 @@ RUN poetry export --only main --extras worker --format requirements.txt \
     /opt/venv/bin/pip uninstall -y pip setuptools wheel
 
 # --- runtime stage ------------------------------------------------------------
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 # PROJECT_NAME is set here because FastAPI asserts on an empty OpenAPI title at
 # import time; the image carries the default rather than depending on it being
