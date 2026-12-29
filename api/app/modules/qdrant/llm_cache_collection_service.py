@@ -757,6 +757,49 @@ class LlmCacheCollectionService:
             points_selector=points_filter,
         )
 
+    def list_tenant_ids(
+        self, *, prefix: str = "org_", max_records: int = 100_000
+    ) -> set[str]:
+        """Return distinct cache tenant_ids starting with ``prefix``.
+
+        Used by the orphaned-organisation cleanup sweep. Scans the collection
+        payload only, so it never pulls vectors into memory. Stops after
+        ``max_records`` scanned points and logs a warning if the bound is hit.
+        """
+        try:
+            if not self.client_service.collection_exists(self.collection_name):
+                return set()
+            tenants: set[str] = set()
+            offset = None
+            scanned = 0
+            while True:
+                records, next_offset = self.client_service.scroll(
+                    collection_name=self.collection_name,
+                    limit=1000,
+                    with_payload=["tenant_id"],
+                    with_vectors=False,
+                    offset=offset,
+                )
+                for record in records:
+                    payload = getattr(record, "payload", None) or {}
+                    tenant_id = payload.get("tenant_id")
+                    if isinstance(tenant_id, str) and tenant_id.startswith(prefix):
+                        tenants.add(tenant_id)
+                scanned += len(records)
+                if scanned >= max_records:
+                    logger.warning(
+                        "Qdrant tenant scan hit max_records=%s; results may be partial",
+                        max_records,
+                    )
+                    break
+                if next_offset in (None, "") or next_offset == offset:
+                    break
+                offset = next_offset
+            return tenants
+        except Exception:
+            logger.exception("Failed to list tenant ids from Qdrant cache")
+            raise
+
     def purge_tenant(
         self,
         *,

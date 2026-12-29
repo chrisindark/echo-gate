@@ -165,3 +165,55 @@ def test_api_key_resolution_binds_tenant_and_user():
                     text("DELETE FROM api_keys WHERE id = :id"), {"id": record.id}
                 )
                 session.commit()
+
+
+def _organization_tables_ready() -> bool:
+    try:
+        probe = create_engine(config.DATABASE_URL, connect_args={"connect_timeout": 2})
+        with probe.connect() as connection:
+            exists = connection.execute(
+                text(
+                    "SELECT to_regclass('public.organizations') IS NOT NULL "
+                    "AND to_regclass('public.organization_members') IS NOT NULL"
+                )
+            ).scalar()
+        probe.dispose()
+        return bool(exists)
+    except Exception:
+        return False
+
+
+def test_organization_tables_have_rls_enabled_and_app_policies():
+    if not _organization_tables_ready():
+        pytest.skip("organizations migration not applied to test database")
+    probe = create_engine(config.DATABASE_URL, connect_args={"connect_timeout": 2})
+    try:
+        with probe.connect() as connection:
+            rls = dict(
+                connection.execute(
+                    text(
+                        "SELECT relname, relrowsecurity FROM pg_class "
+                        "WHERE relname IN ('organizations', 'organization_members')"
+                    )
+                ).all()
+            )
+            assert rls == {
+                "organizations": True,
+                "organization_members": True,
+            }
+
+            policies = set(
+                connection.execute(
+                    text(
+                        "SELECT tablename, policyname FROM pg_policies "
+                        "WHERE tablename IN ('organizations', 'organization_members')"
+                    )
+                ).all()
+            )
+            assert ("organizations", "organizations_app_policy") in policies
+            assert (
+                "organization_members",
+                "organization_members_app_policy",
+            ) in policies
+    finally:
+        probe.dispose()

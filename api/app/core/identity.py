@@ -23,6 +23,7 @@ from typing import Protocol, runtime_checkable
 # case-insensitive while plain dicts passed to the provider are not.
 API_KEY_HEADER = "x-api-key"
 AUTHORIZATION_HEADER = "authorization"
+ORGANIZATION_HEADER = "x-organization-id"
 
 
 def api_key_from_values(api_key: str | None, authorization: str | None) -> str | None:
@@ -58,10 +59,17 @@ def api_key_from_headers(headers: Mapping[str, str]) -> str | None:
 
 @dataclass(frozen=True)
 class Identity:
-    """Resolved tenant/user identity."""
+    """Resolved tenant/user identity.
+
+    ``org_id``/``org_scopes`` are populated only when a human user's JWT is
+    explicitly bound to an organisation via ``X-Organization-ID``. API keys and
+    personal JWTs leave them ``None``; API keys carry no org scope restriction.
+    """
 
     tenant_id: str
-    user_id: str
+    user_id: str | None
+    org_id: int | None = None
+    org_scopes: frozenset[str] | None = None
 
 
 @runtime_checkable
@@ -126,6 +134,28 @@ class SupabaseJwtIdentityProvider:
             claims = extract_supabase_claims(payload)
             if claims is None:
                 return None
+            org_header = headers.get(ORGANIZATION_HEADER)
+            if org_header is not None:
+                org_identifier = (
+                    org_header.strip() if isinstance(org_header, str) else ""
+                )
+                if not org_identifier:
+                    return None
+                from app.modules.organizations.organizations_service import (
+                    organization_service,
+                )
+
+                membership = organization_service.resolve_member_context(
+                    org_identifier, claims.user_id
+                )
+                if membership is None:
+                    return None
+                return Identity(
+                    tenant_id=membership.tenant_id,
+                    user_id=claims.user_id,
+                    org_id=membership.org_id,
+                    org_scopes=membership.scopes,
+                )
             return Identity(tenant_id=claims.tenant_id, user_id=claims.user_id)
         except Exception:
             return None

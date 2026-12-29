@@ -1518,6 +1518,7 @@ class LlmRouterService:
                     ttl=remaining_ttl,
                     save_to_redis=use_redis_exact_matching,
                     point_id=point_id,
+                    tenant_id=request.tenant_id,
                 )
             return response, None
         if config.cache_layer_enabled("qdrant_exact"):
@@ -1871,6 +1872,7 @@ class LlmRouterService:
                                     ttl=ttl,
                                     save_to_redis=use_redis_exact_matching,
                                     point_id=top_dense_match["id"],
+                                    tenant_id=request.tenant_id,
                                 )
                         return result
 
@@ -2084,6 +2086,7 @@ class LlmRouterService:
                                     ttl=ttl,
                                     save_to_redis=use_redis_exact_matching,
                                     point_id=top_match["id"],
+                                    tenant_id=request.tenant_id,
                                 )
 
                             result["response"] = response
@@ -2503,6 +2506,7 @@ class LlmRouterService:
         save_to_redis: bool = False,
         point_id: str | None = None,
         force: bool = False,
+        tenant_id: str | None = None,
     ) -> None:
         if save_to_redis is False and not force:
             return
@@ -2535,6 +2539,7 @@ class LlmRouterService:
                 payload = {
                     "response": response_dump,
                     "point_id": resolved_point_id,
+                    "tenant_id": tenant_id,
                 }
                 pass_ttl = None if ttl == -1 else ttl
                 await self.redis_service.set(
@@ -2607,6 +2612,7 @@ class LlmRouterService:
                         ttl=redis_ttl,
                         save_to_redis=use_redis_exact_matching,
                         point_id=point_id,
+                        tenant_id=request.tenant_id,
                     )
             logger.info(
                 f"Background cache write completed successfully for {exact_hash} (point_id: {point_id})"

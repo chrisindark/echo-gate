@@ -927,6 +927,41 @@ class PgVectorCacheCollectionService:
             return False
 
     # ---------------------------------------------------------------- eviction
+    def list_tenant_ids(
+        self, *, prefix: str = "org_", max_tenants: int = 10_000
+    ) -> set[str]:
+        """Return distinct cache tenant_ids starting with ``prefix`` (bounded)."""
+        try:
+            prefix = str(prefix)
+            if not prefix:
+                return set()
+            limit = max(1, int(max_tenants))
+            with self._session(system=True) as session:
+                rows = _read_mappings(
+                    session.execute(
+                        text(
+                            f"SELECT DISTINCT tenant_id FROM {self.table_name} "
+                            "WHERE tenant_id IS NOT NULL "
+                            "AND LEFT(tenant_id, :prefix_len) = :prefix "
+                            "LIMIT :max_tenants"
+                        ),
+                        {
+                            "prefix_len": len(prefix),
+                            "prefix": prefix,
+                            "max_tenants": limit,
+                        },
+                    )
+                )
+            if len(rows) >= limit:
+                logger.warning(
+                    "Pgvector tenant scan hit max_tenants=%s; results may be partial",
+                    limit,
+                )
+            return {str(row["tenant_id"]) for row in rows if row.get("tenant_id")}
+        except Exception:
+            logger.exception("Failed to list tenant ids from pgvector cache")
+            raise
+
     def purge_tenant(
         self,
         *,

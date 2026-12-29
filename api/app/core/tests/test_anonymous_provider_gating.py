@@ -110,10 +110,10 @@ def test_models_endpoint_filters_disallowed_providers_for_anonymous(monkeypatch)
     anon_ids = {entry["id"] for entry in anon_payload["data"]}
     assert "openai/gpt-oss-20b" in anon_ids
     assert "openai/gpt-oss-120b" in anon_ids
-    assert "z-ai/glm-5.3:free" in anon_ids
+    assert "google/gemma-4-31b-it:free" in anon_ids
     assert "fast" in anon_ids
     assert "cheap" in anon_ids
-    assert "quality" not in anon_ids
+    assert "quality" in anon_ids
     assert "gpt-4o-mini" not in anon_ids
     assert "gemini-3.1-flash-lite" not in anon_ids
     assert "claude-3-7-sonnet-20250219" not in anon_ids
@@ -236,12 +236,13 @@ def test_anonymous_chat_allows_groq_and_openrouter_and_blocks_quality_alias(
         "/api/v1/chat/completions",
         json={
             "service_name": "openrouter",
-            "model": "z-ai/glm-5.3:free",
+            "model": "google/gemma-4-31b-it:free",
             "messages": [{"role": "user", "content": "hi"}],
         },
     )
     assert ok_openrouter.status_code == 200
 
+    monkeypatch.setattr(config, "ANONYMOUS_ALLOWED_PROVIDERS", {"openrouter"})
     blocked_alias = client.post(
         "/api/v1/chat/completions",
         json={

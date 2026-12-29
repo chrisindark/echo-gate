@@ -228,7 +228,7 @@ class TestRouterCoverageBoost(unittest.IsolatedAsyncioTestCase):
         # OpenRouter
         req_or = ChatCompletionRequest(
             service_name="openrouter",
-            model="google/gemma-4-26b-a4b-it:free",
+            model="google/gemma-4-31b-it:free",
             messages=[ChatMessage(role="user", content="hello")],
         )
         resp, svc, _ = await router._call_provider_with_retry(

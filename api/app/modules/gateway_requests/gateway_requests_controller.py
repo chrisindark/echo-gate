@@ -16,6 +16,7 @@ from app.core.guards import (
     api_key_auth_guard,
     enforce_tenant_query_scope,
     require_admin_scope,
+    require_org_scope,
 )
 from app.core.responses import BaseAPIResponse
 from app.core.time_ranges import TIME_RANGE_MAP
@@ -69,7 +70,10 @@ def create_gateway_request_log(
 @api_v1_router.get(
     "/",
     response_model=BaseAPIResponse[GatewayRequestLogsPaginatedResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 def get_gateway_request_logs(
     http_request: Request,
@@ -207,7 +211,10 @@ def update_gateway_request_log(
 @api_v1_router.get(
     "/{log_id}",
     response_model=BaseAPIResponse[GatewayRequestLogResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 def get_gateway_request_log(
     log_id: int,
@@ -239,7 +246,10 @@ def get_gateway_request_log(
 @api_v1_router.get(
     "/by-hash/{exact_hash}",
     response_model=BaseAPIResponse[GatewayRequestLogResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 def get_gateway_request_log_by_hash(
     exact_hash: str,

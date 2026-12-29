@@ -36,6 +36,7 @@ class EchoGateHeaders:
 
     API_KEY = "X-API-Key"
     ADMIN_KEY = "X-Admin-Key"
+    ORGANIZATION_ID = "X-Organization-ID"
     IDEMPOTENCY_KEY = "Idempotency-Key"
     CORRELATION_ID = "X-Correlation-ID"
     REQUEST_ID = "X-Request-ID"

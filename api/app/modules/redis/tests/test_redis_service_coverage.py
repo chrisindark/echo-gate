@@ -163,3 +163,29 @@ async def test_redis_service_increments_and_decrements(mock_aioredis):
 
         assert await service.incr_with_ttl("c", 60) is None
         assert await service.incrby_with_ttl("c", 5, 60) is None
+
+
+@pytest.mark.asyncio
+async def test_redis_service_scan_keys(mock_aioredis):
+    async def _gen():
+        for key in ("a" * 64, "b" * 64):
+            yield key
+
+    mock_aioredis.scan_iter = MagicMock(return_value=_gen())
+    with patch("redis.asyncio.from_url", return_value=mock_aioredis):
+        service = RedisService()
+        assert await service.scan_keys(match="*", count=50) == ["a" * 64, "b" * 64]
+
+        async def _failing():
+            raise Exception("scan failure")
+            yield  # pragma: no cover
+
+        mock_aioredis.scan_iter = MagicMock(return_value=_failing())
+        with patch(
+            "app.modules.redis.redis_service.mark_cache_degraded"
+        ) as mock_degrade:
+            assert await service.scan_keys() == []
+            mock_degrade.assert_called_once_with("redis_scan_failed")
+
+        service.redis = None
+        assert await service.scan_keys() == []

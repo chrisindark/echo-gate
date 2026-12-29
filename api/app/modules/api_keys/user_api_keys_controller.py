@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.dependencies import get_api_key_service
-from app.core.guards import UserSessionIdentity, user_auth_guard
+from app.core.guards import UserSessionIdentity, require_user_scope, user_auth_guard
 from app.core.responses import BaseAPIResponse
 from app.modules.api_keys.api_keys_schema import (
     ApiKeyCreate,
@@ -19,6 +19,8 @@ from app.modules.api_keys.api_keys_service import ApiKeyService
 logger = logging.getLogger(__name__)
 
 user_api_v1_router = APIRouter(prefix="/api/v1/user", tags=["User Management"])
+RequireKeysRead = require_user_scope("keys:read")
+RequireKeysWrite = require_user_scope("keys:write")
 
 
 @user_api_v1_router.get(
@@ -48,7 +50,7 @@ def get_user_profile(
 def list_user_api_keys(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
-    user: UserSessionIdentity = Depends(user_auth_guard),
+    user: UserSessionIdentity = Depends(RequireKeysRead),
     api_key_service: ApiKeyService = Depends(get_api_key_service),
 ):
     """List API keys belonging to the authenticated user's tenant (metadata only)."""
@@ -68,7 +70,7 @@ def list_user_api_keys(
 )
 def create_user_api_key(
     data: UserApiKeyCreate,
-    user: UserSessionIdentity = Depends(user_auth_guard),
+    user: UserSessionIdentity = Depends(RequireKeysWrite),
     api_key_service: ApiKeyService = Depends(get_api_key_service),
 ):
     """Create a new API key for the authenticated user's tenant.
@@ -102,7 +104,7 @@ def create_user_api_key(
 )
 def revoke_user_api_key(
     key_id: int,
-    user: UserSessionIdentity = Depends(user_auth_guard),
+    user: UserSessionIdentity = Depends(RequireKeysWrite),
     api_key_service: ApiKeyService = Depends(get_api_key_service),
 ):
     """Revoke an API key belonging to the user's tenant."""
@@ -124,7 +126,7 @@ def revoke_user_api_key(
 def rotate_user_api_key(
     key_id: int,
     data: ApiKeyRotateRequest = ApiKeyRotateRequest(),
-    user: UserSessionIdentity = Depends(user_auth_guard),
+    user: UserSessionIdentity = Depends(RequireKeysWrite),
     api_key_service: ApiKeyService = Depends(get_api_key_service),
 ):
     """Rotate an API key: generates a new key and sets the old key's expiry."""

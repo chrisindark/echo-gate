@@ -45,6 +45,10 @@ class ApiKeyService:
         # hash -> (expiry_monotonic, identity | None)
         self._resolve_cache: dict[str, tuple[float, ApiKeyIdentity | None]] = {}
 
+    def invalidate_resolve_cache(self) -> None:
+        """Drop cached key resolutions after keys were revoked or deleted."""
+        self._resolve_cache.clear()
+
     @contextmanager
     def _get_session(self) -> Generator[Session]:
         if self._db_session is not None:

@@ -5,7 +5,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guards import api_key_auth_guard, enforce_tenant_query_scope
+from app.core.guards import (
+    api_key_auth_guard,
+    enforce_tenant_query_scope,
+    require_org_scope,
+)
 from app.core.responses import BaseAPIResponse
 from app.core.time_ranges import resolve_time_range
 from app.modules.shadow_cache.shadow_cache_schema import (
@@ -23,7 +27,10 @@ api_v1_router = APIRouter(prefix="/api/v1/shadow-cache", tags=["Shadow Cache"])
 @api_v1_router.get(
     "/summary",
     response_model=BaseAPIResponse[ShadowCacheSummaryResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("cache:read")),
+    ],
 )
 def get_shadow_cache_summary(
     http_request: Request,
@@ -67,7 +74,10 @@ def get_shadow_cache_summary(
 @api_v1_router.get(
     "/evaluations",
     response_model=BaseAPIResponse[ShadowCacheEvaluationListResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("cache:read")),
+    ],
 )
 def list_shadow_cache_evaluations(
     http_request: Request,

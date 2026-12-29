@@ -260,15 +260,25 @@ class ApiKeyAuthGuard:
             from app.core.identity import (
                 API_KEY_HEADER,
                 AUTHORIZATION_HEADER,
+                ORGANIZATION_HEADER,
                 default_provider,
             )
 
+            provider_headers = {
+                API_KEY_HEADER: x_api_key or "",
+                AUTHORIZATION_HEADER: authorization or "",
+            }
+            req_headers = getattr(request, "headers", None)
+            org_header = (
+                req_headers.get(ORGANIZATION_HEADER)
+                if req_headers is not None
+                else None
+            )
+            if org_header is not None:
+                provider_headers[ORGANIZATION_HEADER] = org_header
             identity = await asyncio.to_thread(
                 default_provider().resolve,
-                {
-                    API_KEY_HEADER: x_api_key or "",
-                    AUTHORIZATION_HEADER: authorization or "",
-                },
+                provider_headers,
             )
 
         if identity is None:
@@ -282,11 +292,54 @@ class ApiKeyAuthGuard:
         request.state.api_key = api_key
         request.state.tenant_id = identity.tenant_id
         request.state.user_id = identity.user_id
+        request.state.org_id = getattr(identity, "org_id", None)
+        request.state.org_scopes = getattr(identity, "org_scopes", None)
         return True
 
 
 api_key_auth_guard = ApiKeyAuthGuard()
 api_key_auth_optional_guard = ApiKeyAuthGuard(allow_anonymous=True)
+
+
+class OrgScopeGuard:
+    """Enforce an organisation scope when a JWT is bound to an org context.
+
+    API keys, personal JWTs, and anonymous callers have ``org_scopes=None`` and
+    pass through unchanged. A JWT with ``X-Organization-ID`` carries the
+    verified membership scopes set on ``request.state`` by the middleware/guard
+    and must satisfy the requested scope (``org:*`` and ``<res>:write`` rules
+    apply via ``scopes_include``).
+    """
+
+    def __init__(self, required_scope: str) -> None:
+        self._required_scope = required_scope
+
+    async def __call__(self, request: Request) -> None:
+        org_id = getattr(request.state, "org_id", None)
+        org_scopes = getattr(request.state, "org_scopes", None)
+        if org_scopes is None:
+            if org_id is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Organisation context is missing resolved membership scopes.",
+                )
+            return
+        from app.modules.organizations.organizations_service import scopes_include
+
+        if not scopes_include(set(org_scopes), self._required_scope):
+            granted = ", ".join(sorted(org_scopes)) or "none"
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Organisation membership lacks the '{self._required_scope}' "
+                    f"scope. Granted: {granted}."
+                ),
+            )
+
+
+def require_org_scope(required_scope: str) -> OrgScopeGuard:
+    """Build a dependency enforcing an org data-plane scope for org-context JWTs."""
+    return OrgScopeGuard(required_scope)
 
 
 _PROVIDER_ALIASES: dict[str, str] = {
@@ -385,19 +438,38 @@ class UserSessionIdentity:
     tenant_id: str
     email: str | None = None
     role: str | None = None
+    org_id: int | None = None
+    # ``None`` means the caller is acting in their personal tenant (full access).
+    # When ``X-Organization-ID`` is supplied, this holds the verified org scopes.
+    org_scopes: frozenset[str] | None = None
+
+    def has_scope(self, required_scope: str) -> bool:
+        if self.org_scopes is None:
+            return True
+        from app.modules.organizations.organizations_service import scopes_include
+
+        return scopes_include(self.org_scopes, required_scope)
 
 
 class UserAuthGuard:
     """Route dependency requiring a valid user session Bearer token (Supabase Auth).
 
-    Guards self-service endpoints (/api/v1/user/*) where logged-in human operators
-    manage their own personal tenant's API keys, profiles, and settings.
+    Guards self-service endpoints (/api/v1/user/* and /api/v1/orgs/*). When the
+    optional ``X-Organization-ID`` header is supplied, verifies active org
+    membership and rebinds the request's RLS context to that organisation's
+    ``tenant_id`` while preserving the caller's ``user_id``.
     """
+
+    def __init__(self, required_scope: str | None = None) -> None:
+        self._required_scope = required_scope
 
     async def __call__(
         self,
         request: Request,
         authorization: str | None = Header(default=None),
+        x_organization_id: str | None = Header(
+            default=None, alias=EchoGateHeaders.ORGANIZATION_ID
+        ),
     ) -> UserSessionIdentity:
         if not authorization:
             raise HTTPException(
@@ -445,15 +517,60 @@ class UserAuthGuard:
                 detail="Token is missing required subject claim.",
             )
 
+        tenant_id = claims.tenant_id
+        org_id: int | None = None
+        org_scopes: frozenset[str] | None = None
+
+        org_header: str | None = None
+        if isinstance(x_organization_id, str):
+            org_header = x_organization_id.strip()
+            if not org_header:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="X-Organization-ID header must not be blank.",
+                )
+        if org_header:
+            from app.modules.organizations.organizations_service import (
+                organization_service,
+            )
+
+            membership = await asyncio.to_thread(
+                organization_service.resolve_member_context,
+                org_header,
+                claims.user_id,
+            )
+            if membership is None:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You are not an active member of the requested organisation.",
+                )
+            tenant_id = membership.tenant_id
+            org_id = membership.org_id
+            org_scopes = membership.scopes
+
         session_identity = UserSessionIdentity(
             user_id=claims.user_id,
-            tenant_id=claims.tenant_id,
+            tenant_id=tenant_id,
             email=claims.email,
             role=claims.role,
+            org_id=org_id,
+            org_scopes=org_scopes,
         )
+
+        required_scope = self._required_scope
+        if required_scope and not session_identity.has_scope(required_scope):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Organisation membership lacks the '{required_scope}' scope. "
+                    f"Granted: {', '.join(sorted(org_scopes or ())) or 'none'}."
+                ),
+            )
 
         request.state.user_id = session_identity.user_id
         request.state.tenant_id = session_identity.tenant_id
+        request.state.org_id = session_identity.org_id
+        request.state.org_scopes = session_identity.org_scopes
         # The middleware resolved no gateway key for a JWT, so its RLS context
         # is anonymous. Rebind it to the verified tenant before any endpoint
         # touches an RLS-protected table (e.g. BYOK credentials).
@@ -462,6 +579,16 @@ class UserAuthGuard:
 
 
 user_auth_guard = UserAuthGuard()
+
+
+def require_user_scope(required_scope: str) -> UserAuthGuard:
+    """Build a user-auth dependency enforcing ``required_scope`` in org context.
+
+    Personal-tenant requests (no ``X-Organization-ID`` header) always pass.
+    Requests scoped to an organisation must hold ``required_scope`` (or ``org:*``;
+    ``<resource>:write`` satisfies ``<resource>:read``).
+    """
+    return UserAuthGuard(required_scope=required_scope)
 
 
 class AdminApiKeyGuard:

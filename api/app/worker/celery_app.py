@@ -83,6 +83,7 @@ celery_app = Celery(
         "app.modules.qdrant.tasks",
         "app.modules.cache_audit.tasks",
         "app.modules.retention.tasks",
+        "app.modules.organizations.tasks",
     ],
 )
 
@@ -106,6 +107,10 @@ beat_schedule = {
     "run-retention-sweep-daily": {
         "task": "run_retention_sweep",
         "schedule": 86400.0,  # Runs every 24 hours
+    },
+    "cleanup-orphaned-organization-cache-every-6-hours": {
+        "task": "cleanup_orphaned_organization_cache",
+        "schedule": 21600.0,  # Runs every 6 hours
     },
 }
 

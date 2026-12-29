@@ -9,6 +9,10 @@ from sqlalchemy.pool import StaticPool
 from app.core.config import config
 from app.core.guards import UserSessionIdentity, user_auth_guard
 from app.main import app
+from app.modules.provider_credentials.provider_credentials_controller import (
+    RequireByokRead,
+    RequireByokWrite,
+)
 from app.modules.provider_credentials.provider_credentials_model import (
     ProviderCredential,
 )
@@ -30,9 +34,13 @@ def client(monkeypatch):
     ProviderCredential.__table__.create(engine)
     service = ProviderCredentialService(session_factory=sessionmaker(bind=engine))
     saved = dict(app.dependency_overrides)
-    app.dependency_overrides[user_auth_guard] = lambda: UserSessionIdentity(
-        user_id="user-1", tenant_id="tenant-a"
-    )
+
+    def _stub_user() -> UserSessionIdentity:
+        return UserSessionIdentity(user_id="user-1", tenant_id="tenant-a")
+
+    app.dependency_overrides[user_auth_guard] = _stub_user
+    app.dependency_overrides[RequireByokRead] = _stub_user
+    app.dependency_overrides[RequireByokWrite] = _stub_user
     app.dependency_overrides[get_provider_credential_service] = lambda: service
     # No lifespan: startup calls config.load(), which would reset the patched
     # BYOK flags from the environment. These routes need no container services.
@@ -84,9 +92,12 @@ def test_revoke_is_scoped_to_tenant(client):
 
     # A different authenticated tenant must not be able to revoke it.
     saved = dict(app.dependency_overrides)
-    app.dependency_overrides[user_auth_guard] = lambda: UserSessionIdentity(
-        user_id="user-2", tenant_id="tenant-b"
-    )
+
+    def _other_tenant() -> UserSessionIdentity:
+        return UserSessionIdentity(user_id="user-2", tenant_id="tenant-b")
+
+    app.dependency_overrides[user_auth_guard] = _other_tenant
+    app.dependency_overrides[RequireByokWrite] = _other_tenant
     try:
         denied = client.delete(f"/api/v1/user/provider-credentials/{credential_id}")
     finally:

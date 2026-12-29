@@ -80,14 +80,24 @@ def decode_supabase_jwt(token: str) -> dict[str, Any]:
 
 
 def extract_supabase_claims(payload: dict[str, Any]) -> SupabaseClaims | None:
-    """Extract normalized tenant/user claims from a decoded Supabase JWT payload."""
+    """Extract normalized tenant/user claims from a decoded Supabase JWT payload.
+
+    ``user_metadata  # intentionally ignored: writable by end users`` is writable by the authenticated end user, so a tenant id
+    there is never trusted for RLS or gateway identity. Only an admin-managed
+    ``app_metadata.tenant_id`` may select a non-personal tenant; otherwise the
+    caller gets their own ``usr_<sub>`` tenant.
+    """
     sub = payload.get("sub")
     if not sub:
         return None
 
     user_meta = payload.get("user_metadata") or {}
+    if not isinstance(user_meta, dict):
+        user_meta = {}
     app_meta = payload.get("app_metadata") or {}
-    tenant_id = user_meta.get("tenant_id") or app_meta.get("tenant_id") or f"usr_{sub}"
+    if not isinstance(app_meta, dict):
+        app_meta = {}
+    tenant_id = app_meta.get("tenant_id") or f"usr_{sub}"
     email = payload.get("email") or user_meta.get("email")
     role = payload.get("role")
     return SupabaseClaims(

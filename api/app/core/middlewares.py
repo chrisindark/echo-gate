@@ -12,6 +12,7 @@ from app.core.error_envelopes import build_gateway_error_response
 from app.core.identity import (
     API_KEY_HEADER,
     AUTHORIZATION_HEADER,
+    ORGANIZATION_HEADER,
     api_key_from_headers,
 )
 from app.core.logger import correlation_id_ctx_var
@@ -28,9 +29,10 @@ _API_CSP = (
 _DOCS_CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
     "img-src 'self' data: https://fastapi.tiangolo.com; "
-    "font-src 'self' data:; connect-src 'self'; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "worker-src 'self' blob:; connect-src 'self'; "
     "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 )
 
@@ -65,11 +67,10 @@ class SecurityHeadersMiddleware:
             return
 
         path = scope.get("path", "/")
-        csp = (
-            _DOCS_CSP
-            if path.startswith(_DOCS_PATHS) or path.startswith("/docs/")
-            else _API_CSP
+        is_docs = any(
+            path == prefix or path.startswith(f"{prefix}/") for prefix in _DOCS_PATHS
         )
+        csp = _DOCS_CSP if is_docs else _API_CSP
 
         async def send_wrapper(message) -> None:
             if message["type"] == "http.response.start":
@@ -211,13 +212,23 @@ class RequestBodyLimitMiddleware:
         path = scope.get("path", "/")
         headers = Headers(scope=scope)
         content_length = headers.get("content-length")
-        if content_length:
+        if content_length is not None:
             try:
-                if int(content_length) > self.max_body_bytes:
-                    await self._reject(scope, receive, send, path)
-                    return
+                parsed_cl = int(content_length)
             except ValueError:
-                pass
+                parsed_cl = -1
+            if parsed_cl < 0:
+                response = build_gateway_error_response(
+                    path,
+                    400,
+                    "Invalid Content-Length header.",
+                    code=ErrorCode.VALIDATION_ERROR,
+                )
+                await response(scope, receive, send)
+                return
+            if parsed_cl > self.max_body_bytes:
+                await self._reject(scope, receive, send, path)
+                return
 
         chunks: list[bytes] = []
         total = 0
@@ -225,7 +236,7 @@ class RequestBodyLimitMiddleware:
             message = await receive()
             if message["type"] != "http.request":
                 if message["type"] == "http.disconnect":
-                    break
+                    return
                 continue
             body = message.get("body", b"")
             total += len(body)
@@ -328,9 +339,6 @@ class CorrelationIdMiddleware:
             inner_scope["method"] = "GET"
             inner_scope["original_method"] = "HEAD"
         raw_path = scope.get("path", "/")
-        query_bytes = scope.get("query_string", b"")
-        query_str = query_bytes.decode("latin-1") if query_bytes else ""
-        full_path = f"{raw_path}?{query_str}" if query_str else raw_path
 
         span_attrs = {
             "http.method": method,
@@ -367,11 +375,11 @@ class CorrelationIdMiddleware:
                 http_version = scope.get("http_version", "1.1")
 
                 logger.info(
-                    f'{client_ip} - "{method} {full_path} HTTP/{http_version}" {status_code} '
+                    f'{client_ip} - "{method} {raw_path} HTTP/{http_version}" {status_code} '
                     f"({process_time:.3f}s) [req_id={request_id}]",
                     extra={
                         "http_method": method,
-                        "http_path": full_path,
+                        "http_path": raw_path,
                         "http_status": status_code,
                         "duration_ms": duration_ms,
                         "client_ip": client_ip,
@@ -469,12 +477,14 @@ class TenantContextMiddleware:
 
             def _resolve() -> None:
                 nonlocal tenant_id, user_id, resolved_identity
-                resolved_identity = provider.resolve(
-                    {
-                        API_KEY_HEADER: headers.get(API_KEY_HEADER) or "",
-                        AUTHORIZATION_HEADER: headers.get(AUTHORIZATION_HEADER) or "",
-                    }
-                )
+                provider_headers = {
+                    API_KEY_HEADER: headers.get(API_KEY_HEADER) or "",
+                    AUTHORIZATION_HEADER: headers.get(AUTHORIZATION_HEADER) or "",
+                }
+                org_header = headers.get(ORGANIZATION_HEADER)
+                if org_header is not None:
+                    provider_headers[ORGANIZATION_HEADER] = org_header
+                resolved_identity = provider.resolve(provider_headers)
                 if resolved_identity is not None:
                     tenant_id = resolved_identity.tenant_id
                     user_id = resolved_identity.user_id
@@ -489,6 +499,8 @@ class TenantContextMiddleware:
         # could not be resolved, which the guard must reject with a 401.
         state["api_key"] = api_key
         state["resolved_identity"] = resolved_identity
+        state["org_id"] = getattr(resolved_identity, "org_id", None)
+        state["org_scopes"] = getattr(resolved_identity, "org_scopes", None)
 
         with rls_context(tenant_id=tenant_id, user_id=user_id):
             await self.app(scope, receive, send)

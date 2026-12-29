@@ -13,7 +13,7 @@ from app.core.dependencies import get_provider_credential_service
 from app.core.guards import (
     UserSessionIdentity,
     require_admin_scope,
-    user_auth_guard,
+    require_user_scope,
 )
 from app.core.responses import BaseAPIResponse
 from app.modules.admin.admin_api_keys_service import AdminKeyIdentity
@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 user_api_v1_router = APIRouter(
     prefix="/api/v1/user/provider-credentials", tags=["Provider Credentials"]
 )
+RequireByokRead = require_user_scope("byok:read")
+RequireByokWrite = require_user_scope("byok:write")
 
 # Admin surface: KEK rotation/rewrap requires an operator admin key.
 admin_api_v1_router = APIRouter(
@@ -55,7 +57,7 @@ def _as_response(record: object) -> ProviderCredentialResponse:
 def list_provider_credentials(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
-    user: UserSessionIdentity = Depends(user_auth_guard),
+    user: UserSessionIdentity = Depends(RequireByokRead),
     service: ProviderCredentialService = Depends(get_provider_credential_service),
 ):
     records = service.list_metadata(user.tenant_id, skip=skip, limit=limit)
@@ -70,7 +72,7 @@ def list_provider_credentials(
 )
 def create_provider_credential(
     data: ProviderCredentialCreate,
-    user: UserSessionIdentity = Depends(user_auth_guard),
+    user: UserSessionIdentity = Depends(RequireByokWrite),
     service: ProviderCredentialService = Depends(get_provider_credential_service),
 ):
     """Encrypt and store a provider key. Only metadata is returned."""
@@ -103,7 +105,7 @@ def create_provider_credential(
 )
 def revoke_provider_credential(
     credential_id: int,
-    user: UserSessionIdentity = Depends(user_auth_guard),
+    user: UserSessionIdentity = Depends(RequireByokWrite),
     service: ProviderCredentialService = Depends(get_provider_credential_service),
 ):
     try:

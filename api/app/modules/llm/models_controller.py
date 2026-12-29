@@ -23,6 +23,7 @@ from app.core.guards import (
     AdminApiKeyGuard,
     api_key_auth_optional_guard,
     get_anonymous_allowed_providers,
+    require_org_scope,
 )
 from app.modules.llm.llm_provider_service import LlmProviderService
 from app.modules.llm.models_schema import (
@@ -74,13 +75,19 @@ async def _list_models(
     "/v1/models",
     response_model=ModelListResponse | AnthropicModelListResponse,
     description=_LIST_DESCRIPTION,
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 @models_router.get(
     "/api/v1/models",
     response_model=ModelListResponse | AnthropicModelListResponse,
     description=_LIST_DESCRIPTION,
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 async def list_models(
     request: Request,
