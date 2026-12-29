@@ -5,7 +5,11 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guards import api_key_auth_guard, require_admin_scope
+from app.core.guards import (
+    api_key_auth_guard,
+    require_admin_scope,
+    require_org_scope,
+)
 from app.core.responses import BaseAPIResponse
 from app.modules.llm_usage.llm_usage_schema import (
     LlmUsageLogCreate,
@@ -27,7 +31,10 @@ _ADMIN_SECURITY = {"security": [{"AdminApiKeyAuth": []}]}
 @api_v1_router.get(
     "/",
     response_model=BaseAPIResponse[list[LlmUsageLogResponse]],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("usage:read")),
+    ],
 )
 def list_llm_usage_logs(
     start_time: datetime | None = None,
@@ -50,7 +57,10 @@ def list_llm_usage_logs(
 @api_v1_router.get(
     "/{log_id}",
     response_model=BaseAPIResponse[LlmUsageLogResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("usage:read")),
+    ],
 )
 def get_llm_usage_log(
     log_id: int, db: Session = Depends(get_db), db_read: Session = Depends(get_db)

@@ -13,6 +13,7 @@ from app.core.anonymous_telemetry import schedule_anonymous_telemetry
 from app.core.config import config
 from app.core.constants import EchoGateHeaders
 from app.core.dependencies import DependencyContainer
+from app.core.env_schema import validate_startup_env
 from app.core.error_envelopes import install_error_envelopes
 from app.core.idempotency import IdempotencyMiddleware
 from app.core.logger import setup_logger
@@ -50,6 +51,10 @@ from app.modules.chat.chat_controller import (
 from app.modules.data_plane.data_plane_controller import (
     data_plane_router,
 )
+from app.modules.organizations.organizations_admin_controller import (
+    api_v1_router as organizations_admin_router,
+)
+from app.modules.organizations.organizations_controller import orgs_api_v1_router
 from app.modules.provider_credentials.provider_credentials_controller import (
     admin_api_v1_router as admin_provider_credentials_router,
 )
@@ -123,9 +128,6 @@ try:
 except Exception:
     verifier_router = None
 
-# Initialize the custom colored logger with correlation ID
-setup_logger()
-
 logger = logging.getLogger(__name__)
 
 from app.core.database import reload_db_engine  # noqa: E402
@@ -133,11 +135,15 @@ from app.core.env import load_app_env  # noqa: E402
 
 PYTHON_ENV = os.getenv("PYTHON_ENV", "development")
 load_app_env(PYTHON_ENV)
+# Initialize the logger after .env files are loaded so LOG_FORMAT/LOG_LEVEL/
+# SERVICE_NAME from the environment file are honored at startup.
+setup_logger()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.load()
+    validate_startup_env()
     reload_db_engine()
     init_telemetry()
     # Metrics are fail-open observability: initialization failures are logged
@@ -185,6 +191,14 @@ app = FastAPI(
         {
             "name": "User Management",
             "description": "Tenant-scoped user endpoints and self-service API key management.",
+        },
+        {
+            "name": "Organizations",
+            "description": "Organisation workspace creation and scoped multi-member management.",
+        },
+        {
+            "name": "Organizations (Admin)",
+            "description": "Operator-triggered cleanup for deleted-organisation cache remnants.",
         },
     ],
 )
@@ -296,6 +310,7 @@ _include("analytics", analytics_router)
 _include("shadow", shadow_cache_router)
 _include("api_keys", api_keys_router)
 _include("api_keys", user_api_v1_router)
+_include("api_keys", orgs_api_v1_router)
 _include("provider_credentials", user_provider_credentials_router)
 _include("quota", llm_quota_router)
 _include("tenant_policies", tenant_policy_router)
@@ -303,6 +318,7 @@ _include("cache_admin", cache_admin_router)
 _include("admin", admin_audit_router)
 _include("admin", tenant_usage_router)
 _include("admin", retention_router)
+_include("admin", organizations_admin_router)
 _include("admin", webhook_dead_letter_router)
 _include("admin", tenant_models_router)
 _include("admin", admin_provider_credentials_router)
@@ -392,7 +408,7 @@ def _custom_openapi() -> dict:
                 )
             )
             else [{"BearerAuth": []}]
-            if path.startswith("/api/v1/user/")
+            if path.startswith(("/api/v1/user/", "/api/v1/orgs"))
             else None
         )
         if security_requirement is None:

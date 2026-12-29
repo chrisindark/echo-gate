@@ -19,6 +19,7 @@ from app.core.guards import (
     api_key_auth_optional_guard,
     enforce_anonymous_provider_access,
     llm_quota_guard,
+    require_org_scope,
 )
 from app.modules.anthropic.anthropic_adapter import (
     normalize_anthropic_to_chat_request,
@@ -183,7 +184,11 @@ async def _handle_messages_request(
     "/api/v1/messages",
     response_model=AnthropicMessagesResponse,
     responses=ANTHROPIC_ERROR_RESPONSES,
-    dependencies=[Depends(api_key_auth_optional_guard), Depends(llm_quota_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:write")),
+        Depends(llm_quota_guard),
+    ],
 )
 async def create_message(
     request: AnthropicMessagesRequest,
@@ -207,7 +212,11 @@ async def create_message(
 @anthropic_router.post(
     "/v1/messages",
     response_model=AnthropicMessagesResponse,
-    dependencies=[Depends(api_key_auth_optional_guard), Depends(llm_quota_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:write")),
+        Depends(llm_quota_guard),
+    ],
     include_in_schema=False,
 )
 async def create_message_v1_alias(

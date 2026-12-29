@@ -161,10 +161,10 @@ class TestModelRegistryAndAliases(unittest.TestCase):
             self.assertTrue(cost_known, msg=f"missing price for openrouter/{model}")
             self.assertEqual((prompt_price, completion_price), (0.0, 0.0))
 
-        # The default cheap alias stays free-first across both free providers.
+        # The default cheap alias stays free-first.
         cheap_targets = self.registry.get_alias_targets("cheap")
-        self.assertEqual(cheap_targets[0].service, "openrouter")
-        self.assertIn("groq", {target.service for target in cheap_targets[:4]})
+        self.assertEqual(cheap_targets[0].service, "groq")
+        self.assertIn("google-genai", {target.service for target in cheap_targets[:4]})
 
     def test_openai_and_claude_models_have_context_windows_and_prices(self):
         for service in ("openai", "claude", "anthropic"):

@@ -16,7 +16,11 @@ from app.core.dependencies import (
     get_llm_usage_service,
 )
 from app.core.error_envelopes import OPENAI_ERROR_RESPONSES
-from app.core.guards import api_key_auth_optional_guard, llm_quota_guard
+from app.core.guards import (
+    api_key_auth_optional_guard,
+    llm_quota_guard,
+    require_org_scope,
+)
 from app.modules.data_plane.data_plane_schema import (
     EmbeddingsRequest,
     EmbeddingsResponse,
@@ -30,7 +34,11 @@ from app.modules.llm_usage.llm_usage_service import LlmUsageService
 
 data_plane_router = APIRouter(tags=["Data Plane"])
 
-_AUTH_QUOTA = [Depends(api_key_auth_optional_guard), Depends(llm_quota_guard)]
+_AUTH_QUOTA = [
+    Depends(api_key_auth_optional_guard),
+    Depends(require_org_scope("gateway:write")),
+    Depends(llm_quota_guard),
+]
 
 
 @data_plane_router.post(

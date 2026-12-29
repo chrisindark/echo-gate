@@ -1,4 +1,5 @@
 import { CookiePreferencesButton } from '@/components/cookie-consent-banner';
+import { publicEnv } from '@/lib/env';
 import { Cookie, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 const LAST_UPDATED = 'December 28, 2026';
 
 export default function PrivacyPolicyPage() {
-  const contactEmail = process.env.NEXT_PUBLIC_PRIVACY_EMAIL?.trim() || '';
+  const contactEmail = publicEnv.NEXT_PUBLIC_PRIVACY_EMAIL?.trim() || '';
 
   return (
     <div className="flex-1 bg-background">
@@ -66,8 +67,7 @@ export default function PrivacyPolicyPage() {
                   <td className="px-4 py-3 font-mono text-xs text-foreground">
                     sb-&lt;project-ref&gt;-auth-token
                     <span className="block font-sans text-xs text-muted-foreground">
-                      plus chunked{' '}
-                      <code className="font-mono">.0</code>,{' '}
+                      plus chunked <code className="font-mono">.0</code>,{' '}
                       <code className="font-mono">.1</code> and PKCE{' '}
                       <code className="font-mono">*-code-verifier</code> cookies
                     </span>
@@ -147,8 +147,9 @@ export default function PrivacyPolicyPage() {
                     Strictly necessary (localStorage)
                   </td>
                   <td className="px-4 py-3">
-                    Saves your choice (<code className="font-mono">essential</code>{' '}
-                    or <code className="font-mono">all</code>) for optional
+                    Saves your choice (
+                    <code className="font-mono">essential</code> or{' '}
+                    <code className="font-mono">all</code>) for optional
                     analytics.
                   </td>
                 </tr>
@@ -162,13 +163,15 @@ export default function PrivacyPolicyPage() {
             2. Optional Analytics (Opt-In Only)
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            If you choose <strong className="text-foreground">Accept analytics</strong>,
-            the web app loads{' '}
-            <strong className="text-foreground">Vercel Web Analytics</strong> and{' '}
-            <strong className="text-foreground">Vercel Speed Insights</strong> to
-            understand aggregate traffic and page performance. Both are designed
-              by Vercel to operate without advertising or cross-site tracking
-              cookies. If you select{' '}
+            If you choose{' '}
+            <strong className="text-foreground">Accept analytics</strong>, the
+            web app loads{' '}
+            <strong className="text-foreground">Vercel Web Analytics</strong>{' '}
+            and{' '}
+            <strong className="text-foreground">Vercel Speed Insights</strong>{' '}
+            to understand aggregate traffic and page performance. Both are
+            designed by Vercel to operate without advertising or cross-site
+            tracking cookies. If you select{' '}
             <strong className="text-foreground">Essential only</strong>, neither
             script is loaded; if you had previously accepted analytics, both
             scripts are removed from the page and event sending is disabled
@@ -196,13 +199,17 @@ export default function PrivacyPolicyPage() {
               work.
             </li>
             <li>
-              <strong className="text-foreground">Semantic &amp; exact cache:</strong>{' '}
+              <strong className="text-foreground">
+                Semantic &amp; exact cache:
+              </strong>{' '}
               Responses may be cached in Redis and the configured vector store
               (Qdrant or pgvector) to reduce latency and token spend. Entries
               are scoped per tenant and respect TTL/retention policies.
             </li>
             <li>
-              <strong className="text-foreground">Zero-retention &amp; PII redaction:</strong>{' '}
+              <strong className="text-foreground">
+                Zero-retention &amp; PII redaction:
+              </strong>{' '}
               Requests sent with{' '}
               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
                 disable_log: true
@@ -215,7 +222,9 @@ export default function PrivacyPolicyPage() {
               scrubs supported PII before forwarding and persisting.
             </li>
             <li>
-              <strong className="text-foreground">Rate-limiting identifiers:</strong>{' '}
+              <strong className="text-foreground">
+                Rate-limiting identifiers:
+              </strong>{' '}
               For anonymous callers, the gateway hashes the client IP address
               (plus an optional{' '}
               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
@@ -224,19 +233,23 @@ export default function PrivacyPolicyPage() {
               ) server-side solely for rate limiting and thread ownership.
             </li>
             <li>
-              <strong className="text-foreground">Service logs:</strong> Standard
-              access logs record the client IP address and request path for
-              security, abuse prevention, and troubleshooting.
+              <strong className="text-foreground">Service logs:</strong>{' '}
+              Standard access logs record the client IP address and request path
+              for security, abuse prevention, and troubleshooting.
             </li>
             <li>
-              <strong className="text-foreground">Upstream LLM providers:</strong>{' '}
+              <strong className="text-foreground">
+                Upstream LLM providers:
+              </strong>{' '}
               On cache misses (or when bypassing the cache), prompts are
               forwarded to the provider you select (for example OpenAI,
               Anthropic, Google Gemini, Groq, OpenRouter, or self-hosted Ollama)
               under that provider&apos;s privacy policy.
             </li>
             <li>
-              <strong className="text-foreground">Accounts &amp; API keys:</strong>{' '}
+              <strong className="text-foreground">
+                Accounts &amp; API keys:
+              </strong>{' '}
               Plaintext API keys are shown once; only SHA-256 hashes are stored.
               BYOK provider credentials are stored encrypted at rest.
             </li>

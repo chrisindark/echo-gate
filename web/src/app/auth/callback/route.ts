@@ -3,7 +3,14 @@ import type { EmailOtpType } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
 
 function getSafeNextPath(nextParam: string | null): string {
-  if (!nextParam || !nextParam.startsWith('/') || nextParam.startsWith('//')) {
+  if (
+    !nextParam ||
+    !nextParam.startsWith('/') ||
+    nextParam.startsWith('//') ||
+    nextParam.startsWith('/\\') ||
+    nextParam.includes('\r') ||
+    nextParam.includes('\n')
+  ) {
     return '/settings';
   }
   return nextParam;

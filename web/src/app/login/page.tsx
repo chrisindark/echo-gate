@@ -19,7 +19,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useId, useState } from 'react';
 
 function getSafeNext(nextParam: string | null): string {
-  if (!nextParam || !nextParam.startsWith('/') || nextParam.startsWith('//')) {
+  if (
+    !nextParam ||
+    !nextParam.startsWith('/') ||
+    nextParam.startsWith('//') ||
+    nextParam.startsWith('/\\') ||
+    nextParam.includes('\r') ||
+    nextParam.includes('\n')
+  ) {
     return '/settings';
   }
   return nextParam;
@@ -69,12 +76,12 @@ function LoginFormContent() {
           </Text>
           <div className="pt-2 flex flex-wrap justify-center gap-3">
             <Button
-              onClick={() => router.push('/settings')}
+              onClick={() => router.push(nextPath)}
               variant="solid"
               color="blue"
               className="cursor-pointer"
             >
-              Manage API Keys
+              {nextPath === '/settings' ? 'Manage API Keys' : 'Continue'}
             </Button>
             <Button
               onClick={() => router.push('/playground')}

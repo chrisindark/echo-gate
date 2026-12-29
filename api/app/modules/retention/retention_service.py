@@ -87,6 +87,10 @@ _TENANT_TABLES: tuple[tuple[str, type, Any], ...] = (
     ("tenant_privacy_policies", TenantPrivacyPolicy, TenantPrivacyPolicy.tenant_id),
 )
 
+# Public alias for callers (e.g. organization deletion) that must purge every
+# tenant-scoped existing table without duplicating the model list.
+TENANT_SCOPED_TABLES = _TENANT_TABLES
+
 
 def _cutoff(days: int) -> datetime:
     return datetime.now(UTC) - timedelta(days=days)
@@ -256,8 +260,13 @@ class RetentionService:
         dry_run: bool,
         llm_cache_service: Any = None,
         redis_service: Any = None,
+        extra_redis_keys: list[str] | None = None,
     ) -> tuple[int, int, int, int, str | None]:
-        """Evict tenant Qdrant vectors and matching Redis exact-hash keys.
+        """Evict tenant vector-cache entries and matching Redis exact-hash keys.
+
+        ``extra_redis_keys`` lets callers (e.g. orphaned-org cleanup) supply
+        Redis exact keys discovered independently of the vector cache, so they
+        are still removed when the vector backend is unavailable.
 
         Returns (redis_deleted, redis_errors, qdrant_matched, qdrant_deleted, qdrant_error).
         """
@@ -270,46 +279,50 @@ class RetentionService:
         qdrant_matched = 0
         qdrant_deleted = 0
         qdrant_error: str | None = None
+        exact_hashes: list[str] = []
 
         if llm_cache_service is None:
-            return (0, 0, 0, 0, "qdrant_cache_service_unavailable")
+            qdrant_error = "qdrant_cache_service_unavailable"
+        else:
+            try:
+                purge = getattr(llm_cache_service, "purge_tenant", None)
+                if purge is None:
+                    purge = llm_cache_service.bulk_evict
+                    plan = await asyncio.to_thread(
+                        purge,
+                        tenant_id=clean,
+                        limit=int(
+                            getattr(config, "BULK_EVICT_MAX_POINTS", 1000) or 1000
+                        ),
+                        dry_run=dry_run,
+                    )
+                else:
+                    plan = await asyncio.to_thread(
+                        purge,
+                        tenant_id=clean,
+                        dry_run=dry_run,
+                        batch_size=int(
+                            getattr(config, "BULK_EVICT_MAX_POINTS", 1000) or 1000
+                        ),
+                    )
+                qdrant_matched = int(plan.get("matched") or 0)
+                qdrant_deleted = int(plan.get("deleted") or 0)
+                exact_hashes = list(plan.get("exact_hashes") or [])
+            except Exception as e:
+                qdrant_error = str(e)
+                logger.exception("Tenant erasure Qdrant eviction failed")
 
-        try:
-            purge = getattr(llm_cache_service, "purge_tenant", None)
-            if purge is None:
-                purge = llm_cache_service.bulk_evict
-                plan = await asyncio.to_thread(
-                    purge,
-                    tenant_id=clean,
-                    limit=int(getattr(config, "BULK_EVICT_MAX_POINTS", 1000) or 1000),
-                    dry_run=dry_run,
-                )
-            else:
-                plan = await asyncio.to_thread(
-                    purge,
-                    tenant_id=clean,
-                    dry_run=dry_run,
-                    batch_size=int(
-                        getattr(config, "BULK_EVICT_MAX_POINTS", 1000) or 1000
-                    ),
-                )
-            qdrant_matched = int(plan.get("matched") or 0)
-            qdrant_deleted = int(plan.get("deleted") or 0)
-            exact_hashes = list(plan.get("exact_hashes") or [])
-
-            if not dry_run and redis_service is not None and exact_hashes:
-                for exact_hash in exact_hashes:
-                    try:
-                        await redis_service.delete(exact_hash)
-                        redis_deleted += 1
-                    except Exception:
-                        redis_errors += 1
-                        logger.warning(
-                            "Tenant erasure Redis delete failed (tenant redacted)"
-                        )
-        except Exception as e:
-            qdrant_error = str(e)
-            logger.exception("Tenant erasure Qdrant eviction failed")
+        redis_keys = list(dict.fromkeys([*exact_hashes, *(extra_redis_keys or [])]))
+        if not dry_run and redis_service is not None and redis_keys:
+            for exact_hash in redis_keys:
+                try:
+                    await redis_service.delete(exact_hash)
+                    redis_deleted += 1
+                except Exception:
+                    redis_errors += 1
+                    logger.warning(
+                        "Tenant erasure Redis delete failed (tenant redacted)"
+                    )
 
         return redis_deleted, redis_errors, qdrant_matched, qdrant_deleted, qdrant_error
 

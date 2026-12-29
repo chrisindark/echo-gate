@@ -381,6 +381,16 @@ Sequencing within the remainder: metering first, then portal, then SSO
 
 Work that benefits every phase and can be tackled alongside any milestone.
 
+- [x] **Cross-repo CI parity hardening** _(2026-12-29)_: Added
+      `.github/workflows/sync-labels.yml` (from `nexestate`) to keep Dependabot
+      labels (`dependencies`, `security`, `python`, `npm`, `github-actions`,
+      `docker`) present; expanded `.github/dependabot.yml` with `npm` (`/web`)
+      and `docker` (`/`); added `npx tsc --noEmit` typecheck to the `web` CI job;
+      added sticky PR coverage summary comment generation (from `coverage.xml`) to
+      the `backend` CI job; tightened `.github/workflows/dependabot-automation.yml`
+      permissions to `contents: read`, `pull-requests: write`, `issues: write`.
+      Per cross-repo policy, **Dependabot auto-merge remains commented out /
+      disabled** pending manual review.
 - [ ] **Multi-region cache federation (implementation)** — design only today:
       [`MULTI_REGION_CACHE_FEDERATION.md`](MULTI_REGION_CACHE_FEDERATION.md)
       records local-first reads + async replication of high-value entries off

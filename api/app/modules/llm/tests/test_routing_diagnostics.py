@@ -105,10 +105,12 @@ class TestRouterRoutingAttempts(unittest.IsolatedAsyncioTestCase):
                     "X-RateLimit-Remaining-Requests": "1",
                 },
             ),
-            "OpenRouter rate limited",
+            "Groq rate limited",
         )
-        provider.generate_openrouter_completion = AsyncMock(side_effect=rate_limited)
-        provider.generate_groq_completion = AsyncMock(return_value=_response())
+        provider.generate_groq_completion = AsyncMock(
+            side_effect=[rate_limited, _response()]
+        )
+        provider.generate_google_genai_completion = AsyncMock(return_value=_response())
 
         router = LlmRouterService(
             llm_provider_service=provider,
@@ -126,10 +128,10 @@ class TestRouterRoutingAttempts(unittest.IsolatedAsyncioTestCase):
             messages=[ChatMessage(role="user", content="hello")],
         )
 
-        # Ensure the first two targets are the free OpenRouter and Groq entries.
+        # First cheap target (groq gpt-oss-120b) returns 429; router falls back to second target.
         resp, service, model = await router._call_provider_with_retry(
             request=request,
-            service_name="openrouter",
+            service_name="groq",
             max_retries=0,
             timeout_seconds=5.0,
         )
@@ -139,7 +141,7 @@ class TestRouterRoutingAttempts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(diagnostics["requested_model"], "cheap")
         self.assertEqual(len(diagnostics["attempts"]), 2)
         first, second = diagnostics["attempts"]
-        self.assertEqual(first["service"], "openrouter")
+        self.assertEqual(first["service"], "groq")
         self.assertEqual(first["outcome"], "error")
         self.assertIn(first["reason"], ("provider_rate_limit", "provider_error"))
         self.assertEqual(first["status_code"], 429)

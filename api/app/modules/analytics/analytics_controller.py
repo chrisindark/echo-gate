@@ -6,7 +6,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guards import api_key_auth_guard, enforce_tenant_query_scope
+from app.core.guards import (
+    api_key_auth_guard,
+    enforce_tenant_query_scope,
+    require_org_scope,
+)
 from app.core.responses import BaseAPIResponse
 from app.modules.analytics.analytics_schema import (
     AnalyticsDashboardResponse,
@@ -23,7 +27,10 @@ api_v1_router = APIRouter(prefix="/api/v1/analytics", tags=["Analytics"])
 @api_v1_router.get(
     "/dashboard",
     response_model=BaseAPIResponse[AnalyticsDashboardResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 def get_dashboard_data(
     http_request: Request,
@@ -67,7 +74,10 @@ def get_dashboard_data(
 @api_v1_router.get(
     "/latency",
     response_model=BaseAPIResponse[LatencyMetricsResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 def get_latency_metrics(
     http_request: Request,
@@ -103,7 +113,10 @@ def get_latency_metrics(
 @api_v1_router.get(
     "/group-by",
     response_model=BaseAPIResponse[MetadataBreakdownResponse],
-    dependencies=[Depends(api_key_auth_guard)],
+    dependencies=[
+        Depends(api_key_auth_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 def get_metadata_group_by(
     http_request: Request,

@@ -1,11 +1,12 @@
 import { createServerClient } from '@supabase/ssr';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
+import { publicEnv } from './env';
 
 export async function createSupabaseServerClient(): Promise<SupabaseClient | null> {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
+  const supabaseUrl = publicEnv.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
   const supabaseAnonKey =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
+    publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
 
   if (!supabaseUrl || !supabaseAnonKey) {
     return null;

@@ -35,6 +35,7 @@ dependencies = [
     "tiktoken>=0.14.0,<0.15",
     "psycopg[binary]>=3.3.9,<4.0.0",
     "prometheus-client (>=0.23,<1)",
+    "pydantic-settings (>=2.16.4,<3.0.0)",
 ]
 
 [project.optional-dependencies]
@@ -70,6 +71,11 @@ build-backend = "hatchling.build"
 [tool.poetry]
 requires-poetry = ">=2.3"
 packages = [{ include = "app", from = "api" }]
+
+[project.scripts]
+format = "app.scripts.quality:format_code"
+lint = "app.scripts.quality:lint"
+check = "app.scripts.quality:check"
 
 [tool.vercel]
 entrypoint = "api.app.main:app"

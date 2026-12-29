@@ -77,6 +77,34 @@ class RedisService:
             logger.error(f"Failed to delete key from Redis: {e}")
             return None
 
+    async def scan_keys(
+        self,
+        *,
+        match: str = "*",
+        count: int = 500,
+        max_keys: int = 10_000,
+    ) -> list[str]:
+        """Return up to ``max_keys`` keys matching ``match`` for maintenance sweeps."""
+        if self.redis is None:
+            return []
+        if max_keys <= 0:
+            return []
+        try:
+            keys: list[str] = []
+            async for key in self.redis.scan_iter(match=match, count=count):
+                keys.append(key)
+                if len(keys) >= max_keys:
+                    logger.warning(
+                        "Redis scan_keys hit max_keys=%s; continuing later sweep",
+                        max_keys,
+                    )
+                    break
+            return keys
+        except Exception as e:
+            logger.error(f"Failed to scan Redis keys: {e}")
+            mark_cache_degraded("redis_scan_failed")
+            return []
+
     async def close(self):
         """Close Redis connection."""
         if self.redis is None:

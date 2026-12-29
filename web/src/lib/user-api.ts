@@ -1,4 +1,5 @@
 import { API_ROOT, errorMessageFrom } from '@/lib/api';
+import { createHttpClient } from '@/lib/http-client';
 
 export interface UserProfile {
   user_id: string;
@@ -70,12 +71,16 @@ async function handleResponse<T>(res: Response): Promise<T> {
   return body.response;
 }
 
-export async function getUserProfile(token: string): Promise<UserProfile> {
-  const res = await fetch(`${API_ROOT}/api/v1/user/me`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+function userClient(token: string) {
+  return createHttpClient({
+    prefix: API_ROOT,
+    throwHttpErrors: false,
+    getToken: () => token,
   });
+}
+
+export async function getUserProfile(token: string): Promise<UserProfile> {
+  const res = await userClient(token).get('api/v1/user/me');
   return handleResponse<UserProfile>(res);
 }
 
@@ -84,13 +89,8 @@ export async function listUserApiKeys(
   skip = 0,
   limit = 100
 ): Promise<ApiKeyItem[]> {
-  const res = await fetch(
-    `${API_ROOT}/api/v1/user/api-keys?skip=${skip}&limit=${limit}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
+  const res = await userClient(token).get(
+    `api/v1/user/api-keys?skip=${skip}&limit=${limit}`
   );
   return handleResponse<ApiKeyItem[]>(res);
 }
@@ -99,13 +99,8 @@ export async function createUserApiKey(
   token: string,
   name: string
 ): Promise<ApiKeyCreated> {
-  const res = await fetch(`${API_ROOT}/api/v1/user/api-keys`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ name }),
+  const res = await userClient(token).post('api/v1/user/api-keys', {
+    json: { name },
   });
   return handleResponse<ApiKeyCreated>(res);
 }
@@ -114,12 +109,7 @@ export async function revokeUserApiKey(
   token: string,
   keyId: number
 ): Promise<void> {
-  const res = await fetch(`${API_ROOT}/api/v1/user/api-keys/${keyId}`, {
-    method: 'DELETE',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  const res = await userClient(token).delete(`api/v1/user/api-keys/${keyId}`);
   await handleResponse<null>(res);
 }
 
@@ -128,25 +118,17 @@ export async function rotateUserApiKey(
   keyId: number,
   graceHours = 24
 ): Promise<ApiKeyRotated> {
-  const res = await fetch(`${API_ROOT}/api/v1/user/api-keys/${keyId}/rotate`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ grace_hours: graceHours }),
-  });
+  const res = await userClient(token).post(
+    `api/v1/user/api-keys/${keyId}/rotate`,
+    { json: { grace_hours: graceHours } }
+  );
   return handleResponse<ApiKeyRotated>(res);
 }
 
 export async function listProviderCredentials(
   token: string
 ): Promise<ProviderCredentialResponse[]> {
-  const res = await fetch(`${API_ROOT}/api/v1/user/provider-credentials`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  const res = await userClient(token).get('api/v1/user/provider-credentials');
   return handleResponse<ProviderCredentialResponse[]>(res);
 }
 
@@ -154,13 +136,8 @@ export async function createProviderCredential(
   token: string,
   data: ProviderCredentialCreate
 ): Promise<ProviderCredentialResponse> {
-  const res = await fetch(`${API_ROOT}/api/v1/user/provider-credentials`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(data),
+  const res = await userClient(token).post('api/v1/user/provider-credentials', {
+    json: data,
   });
   return handleResponse<ProviderCredentialResponse>(res);
 }
@@ -169,14 +146,8 @@ export async function revokeProviderCredential(
   token: string,
   credentialId: number
 ): Promise<void> {
-  const res = await fetch(
-    `${API_ROOT}/api/v1/user/provider-credentials/${credentialId}`,
-    {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
+  const res = await userClient(token).delete(
+    `api/v1/user/provider-credentials/${credentialId}`
   );
   await handleResponse<null>(res);
 }

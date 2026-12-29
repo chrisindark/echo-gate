@@ -20,6 +20,7 @@ from app.core.guards import (
     get_anonymous_bucket_id,
     llm_quota_guard,
     require_admin_scope,
+    require_org_scope,
 )
 from app.core.responses import BaseAPIResponse
 from app.core.rls import ANONYMOUS_TENANT
@@ -129,7 +130,10 @@ RequireCacheWrite = require_admin_scope("cache:write")
 @api_v1_router.get(
     "/quota",
     response_model=CallerQuotaStatusResponse,
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 async def get_caller_quota(
     http_request: Request,
@@ -185,7 +189,11 @@ async def get_caller_quota(
     # intentional feature here: the optional guard authenticates a supplied
     # X-API-Key and lets a keyless request through as the "anonymous" tenant,
     # which then falls under the default quota limits.
-    dependencies=[Depends(api_key_auth_optional_guard), Depends(llm_quota_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:write")),
+        Depends(llm_quota_guard),
+    ],
 )
 async def create_chat_completion(
     http_request: Request,
@@ -362,7 +370,10 @@ async def create_chat_completion(
     response_model=ChatEstimateResponse,
     # Same optional identity as the completions surface (anonymous is allowed),
     # but no quota guard: nothing is generated and no provider is called.
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 async def estimate_chat_cost(request: ChatEstimateRequest) -> ChatEstimateResponse:
     """Estimate prompt tokens and per-model dollar cost without calling a provider."""

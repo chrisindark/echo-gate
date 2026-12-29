@@ -1,7 +1,8 @@
 import type { MetadataRoute } from 'next';
+import { publicEnv } from '@/lib/env';
 
 function resolveSiteUrl(): string {
-  const explicit = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const explicit = publicEnv.NEXT_PUBLIC_APP_URL?.trim();
   if (explicit) return explicit.replace(/\/+$/, '');
   const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
   if (vercelProd) return `https://${vercelProd}`;

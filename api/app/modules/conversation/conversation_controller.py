@@ -18,6 +18,7 @@ from app.core.guards import (
     api_key_auth_optional_guard,
     enforce_anonymous_provider_access,
     llm_quota_guard,
+    require_org_scope,
     resolve_caller_user,
 )
 from app.core.responses import BaseAPIResponse
@@ -100,7 +101,10 @@ def _persist_conversation_turn(
 @api_v1_router.post(
     "",
     response_model=BaseAPIResponse[ConversationResponse],
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:write")),
+    ],
 )
 def create_conversation(
     http_request: Request, request: ConversationCreate, db: Session = Depends(get_db)
@@ -115,7 +119,10 @@ def create_conversation(
 @api_v1_router.get(
     "",
     response_model=BaseAPIResponse[list[ConversationResponse]],
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 def get_conversations(
     http_request: Request,
@@ -135,7 +142,10 @@ def get_conversations(
 @api_v1_router.get(
     "/{conversation_id}",
     response_model=BaseAPIResponse[ConversationWithMessagesResponse],
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:read")),
+    ],
 )
 def get_conversation(
     http_request: Request, conversation_id: str, db: Session = Depends(get_db)
@@ -152,7 +162,10 @@ def get_conversation(
 @api_v1_router.patch(
     "/{conversation_id}",
     response_model=BaseAPIResponse[ConversationResponse],
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:write")),
+    ],
 )
 def update_conversation(
     http_request: Request,
@@ -177,7 +190,10 @@ def update_conversation(
 @api_v1_router.delete(
     "/{conversation_id}",
     response_model=BaseAPIResponse[ConversationDeleteResponse],
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:write")),
+    ],
 )
 def delete_conversation(
     http_request: Request, conversation_id: str, db: Session = Depends(get_db)
@@ -198,7 +214,10 @@ def delete_conversation(
 @api_v1_router.patch(
     "/{conversation_id}/messages/{message_id}",
     response_model=BaseAPIResponse[MessageResponse],
-    dependencies=[Depends(api_key_auth_optional_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:write")),
+    ],
 )
 def update_assistant_message(
     http_request: Request,
@@ -271,7 +290,11 @@ def _load_conversation_context(
 
 @api_v1_router.post(
     "/{conversation_id}/chat",
-    dependencies=[Depends(api_key_auth_optional_guard), Depends(llm_quota_guard)],
+    dependencies=[
+        Depends(api_key_auth_optional_guard),
+        Depends(require_org_scope("gateway:write")),
+        Depends(llm_quota_guard),
+    ],
 )
 async def chat_in_conversation(
     http_request: Request,

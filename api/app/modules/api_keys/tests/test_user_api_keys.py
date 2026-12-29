@@ -41,6 +41,7 @@ def _make_jwt(
     role: str = "authenticated",
     aud: str = "authenticated",
     tenant_id: str | None = None,
+    app_tenant_id: str | None = None,
     expires_in_seconds: int = 3600,
     private_key=_EC_PRIVATE_KEY,
 ) -> str:
@@ -55,6 +56,8 @@ def _make_jwt(
     }
     if tenant_id:
         payload["user_metadata"] = {"tenant_id": tenant_id}
+    if app_tenant_id:
+        payload["app_metadata"] = {"tenant_id": app_tenant_id}
     return jwt.encode(
         payload,
         private_key,
@@ -90,9 +93,25 @@ def test_supabase_jwt_identity_provider_resolves_valid_token():
         assert identity.tenant_id == "usr_user-456"
 
 
-def test_supabase_jwt_identity_provider_respects_custom_tenant():
+def test_supabase_jwt_identity_provider_ignores_user_metadata_tenant():
     provider = SupabaseJwtIdentityProvider()
     token = _make_jwt(sub="user-789", tenant_id="org_acme")
+
+    with (
+        patch.object(config, "SUPABASE_JWKS_URL", JWKS_URL),
+        patch.object(config, "SUPABASE_AUTH_ENABLED", True),
+        patch.object(config, "SUPABASE_JWT_ALGORITHMS", ["ES256", "RS256"]),
+        patch.object(supabase_jwt, "get_jwk_client", return_value=_mock_jwks_client()),
+    ):
+        identity = provider.resolve({"authorization": f"Bearer {token}"})
+        assert identity is not None
+        assert identity.user_id == "user-789"
+        assert identity.tenant_id == "usr_user-789"
+
+
+def test_supabase_jwt_identity_provider_respects_app_metadata_tenant():
+    provider = SupabaseJwtIdentityProvider()
+    token = _make_jwt(sub="user-789", app_tenant_id="org_acme")
 
     with (
         patch.object(config, "SUPABASE_JWKS_URL", JWKS_URL),

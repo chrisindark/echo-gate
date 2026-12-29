@@ -1,14 +1,15 @@
 import { createBrowserClient } from '@supabase/ssr';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { publicEnv } from './env';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
+const supabaseUrl = publicEnv.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
 const supabaseAnonKey =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
+  publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
 export const configuredOAuthProviders: ('github' | 'google')[] = (
-  process.env.NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS || ''
+  publicEnv.NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS || ''
 )
   .split(',')
   .map((p) => p.trim().toLowerCase())
