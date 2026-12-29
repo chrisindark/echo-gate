@@ -20,7 +20,7 @@
     "@vercel/speed-insights": "^2.1.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.4.0",
-    "framer-motion": "^14.0.0",
+    "framer-motion": "^15.0.3",
     "ky": "^2.3.0",
     "lucide-react": "^1.52.0",
     "next": "^16.4.6",
