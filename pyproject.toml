@@ -72,6 +72,11 @@ build-backend = "hatchling.build"
 requires-poetry = ">=2.3"
 packages = [{ include = "app", from = "api" }]
 
+[project.scripts]
+format = "app.scripts.quality:format_code"
+lint = "app.scripts.quality:lint"
+check = "app.scripts.quality:check"
+
 [tool.vercel]
 entrypoint = "api.app.main:app"
 
