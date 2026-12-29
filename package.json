@@ -1,0 +1,12 @@
+{
+  "name": "echo-gate",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev --prefix web",
+    "build": "npm run build --prefix web",
+    "start": "npm run start --prefix web",
+    "lint": "npm run lint --prefix web",
+    "typecheck": "npm run typecheck --prefix web",
+    "test": "npm run test --prefix web"
+  }
+}

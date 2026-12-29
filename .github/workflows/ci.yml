@@ -58,10 +58,13 @@ jobs:
       - name: Syntax / import check
         run: poetry run python -m compileall api/app
 
+      - name: Check api/requirements.txt sync
+        run: poetry run python scripts/check_api_requirements.py
+
       - name: Lint (ruff)
         run: |
-          poetry run ruff check api/app tests
-          poetry run ruff format --check api/app tests
+          poetry run ruff check api/app tests scripts
+          poetry run ruff format --check api/app tests scripts
 
       - name: Unit tests + coverage ratchet + OpenAPI contract snapshot
         run: |
