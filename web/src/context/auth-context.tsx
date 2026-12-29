@@ -1,4 +1,5 @@
 'use client';
+import { publicEnv } from '@/lib/env';
 
 import {
   configuredOAuthProviders,
@@ -49,7 +50,7 @@ function getOrigin(): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
     return window.location.origin;
   }
-  return process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '') || '';
+  return publicEnv.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '') || '';
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -167,7 +168,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const origin = getOrigin();
     const safeNext =
-      nextPath.startsWith('/') && !nextPath.startsWith('//')
+      nextPath.startsWith('/') &&
+      !nextPath.startsWith('//') &&
+      !nextPath.startsWith('/\\') &&
+      !nextPath.includes('\r') &&
+      !nextPath.includes('\n')
         ? nextPath
         : '/settings';
     const { error } = await supabase.auth.signInWithOAuth({

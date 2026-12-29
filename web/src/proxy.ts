@@ -1,10 +1,19 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { publicEnv } from '@/lib/env';
+
+const PROTECTED_PREFIXES = ['/settings', '/admin', '/quota'];
+
+function isProtectedPath(pathname: string): boolean {
+  return PROTECTED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
 
 export async function proxy(request: NextRequest) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
+  const supabaseUrl = publicEnv.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
   const supabaseAnonKey =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
+    publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
 
   if (!supabaseUrl || !supabaseAnonKey) {
     return NextResponse.next({ request });
@@ -30,7 +39,25 @@ export async function proxy(request: NextRequest) {
   });
 
   // Refresh the session token if an auth cookie is present.
-  await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { pathname, search } = request.nextUrl;
+  if (!user && isProtectedPath(pathname)) {
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = '/login';
+    loginUrl.search = '';
+    const nextPath = `${pathname}${search}`;
+    if (
+      nextPath.startsWith('/') &&
+      !nextPath.startsWith('//') &&
+      !nextPath.startsWith('/\\')
+    ) {
+      loginUrl.searchParams.set('next', nextPath);
+    }
+    return NextResponse.redirect(loginUrl);
+  }
 
   return response;
 }

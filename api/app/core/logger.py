@@ -5,11 +5,65 @@ import inspect
 import json
 import logging
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from typing import Any, TypeVar
+
+_SENSITIVE_KEY_RE = re.compile(
+    r"(authorization|cookie|password|passwd|secret|token|api[_-]?key|signature|credential)",
+    re.IGNORECASE,
+)
+
+_SENSITIVE_STR_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE),
+        "Bearer [REDACTED]",
+    ),
+    (
+        re.compile(
+            r"([?&](?:token|access_token|refresh_token|api_key|apikey|secret|password|passwd)=)[^&\s]+",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED]",
+    ),
+    (
+        re.compile(
+            r"((?:postgres(?:ql)?|redis|rediss):\/\/[^:\s/]+:)[^@\s/]+(@)",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED]\2",
+    ),
+)
+
+
+def _redact_string(text: str) -> str:
+    out = text
+    for pattern, replacement in _SENSITIVE_STR_PATTERNS:
+        out = pattern.sub(replacement, out)
+    return out
+
+
+def _redact_log_value(value: Any, depth: int = 0) -> Any:
+    if isinstance(value, str):
+        return _redact_string(value)
+    if depth > 6:
+        return "[Truncated]"
+    if isinstance(value, dict):
+        return {
+            k: (
+                "[REDACTED]"
+                if _SENSITIVE_KEY_RE.search(str(k))
+                else _redact_log_value(v, depth + 1)
+            )
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple, set)):
+        return [_redact_log_value(item, depth + 1) for item in value]
+    return value
+
 
 # Context variable for storing the correlation ID across async tasks
 correlation_id_ctx_var: ContextVar[str] = ContextVar("correlation_id", default="-")
@@ -136,20 +190,25 @@ class JSONFormatter(logging.Formatter):
             "timestamp": timestamp_str,
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": _redact_string(record.getMessage()),
             "correlation_id": correlation_id,
             "service": self.service_name,
             "environment": self.environment,
         }
 
-        # Include extra attributes passed via extra={...}
+        # Include extra attributes passed via extra={...} (with sensitive-key redaction)
         extra_fields: dict[str, Any] = {}
         for key, val in record.__dict__.items():
             if key not in _RESERVED_RECORD_ATTRS and not key.startswith("_"):
+                redacted = (
+                    "[REDACTED]"
+                    if _SENSITIVE_KEY_RE.search(str(key))
+                    else _redact_log_value(val)
+                )
                 if key in log_data:
-                    extra_fields[key] = val
+                    extra_fields[key] = redacted
                 else:
-                    log_data[key] = val
+                    log_data[key] = redacted
 
         if extra_fields:
             log_data["extra"] = extra_fields
@@ -161,15 +220,19 @@ class JSONFormatter(logging.Formatter):
             exc_type = (
                 record.exc_info[0].__name__ if record.exc_info[0] else "Exception"
             )
-            exc_msg = str(record.exc_info[1]) if record.exc_info[1] else ""
+            exc_msg = (
+                _redact_string(str(record.exc_info[1])) if record.exc_info[1] else ""
+            )
             log_data["exception"] = {
                 "type": exc_type,
                 "message": exc_msg,
-                "traceback": record.exc_text,
+                "traceback": _redact_string(record.exc_text)
+                if record.exc_text
+                else None,
             }
 
         if record.stack_info:
-            log_data["stack_info"] = self.formatStack(record.stack_info)
+            log_data["stack_info"] = _redact_string(self.formatStack(record.stack_info))
 
         try:
             raw_json = json.dumps(
@@ -181,7 +244,7 @@ class JSONFormatter(logging.Formatter):
                 "level": "ERROR",
                 "logger": record.name,
                 "message": f"Log serialization error: {err}",
-                "raw_message": str(record.msg),
+                "raw_message": _redact_string(str(record.msg)),
                 "correlation_id": correlation_id,
             }
             raw_json = json.dumps(

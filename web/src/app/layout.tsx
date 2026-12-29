@@ -1,4 +1,5 @@
 import { AppShell } from '@/components/app-shell';
+import { publicEnv } from '@/lib/env';
 import { CookieConsentBanner } from '@/components/cookie-consent-banner';
 import { CorrelationProvider } from '@/components/correlation-provider';
 import { GatedAnalytics } from '@/components/gated-analytics';
@@ -23,7 +24,7 @@ const geistMono = Geist_Mono({
 });
 
 function resolveSiteUrl(): string {
-  const explicit = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const explicit = publicEnv.NEXT_PUBLIC_APP_URL?.trim();
   if (explicit) return explicit.replace(/\/+$/, '');
   const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
   if (vercelProd) return `https://${vercelProd}`;

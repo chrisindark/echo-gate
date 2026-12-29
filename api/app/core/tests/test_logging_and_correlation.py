@@ -2,8 +2,10 @@ import asyncio
 import datetime
 import json
 import logging
+import os
 import unittest
 import uuid
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from starlette.testclient import TestClient
@@ -189,6 +191,24 @@ class TestSetupLogger(unittest.TestCase):
     def test_setup_logger_colored(self):
         logger = setup_logger(json_format=False)
         self.assertIsInstance(logger.handlers[0].formatter, ColoredFormatter)
+
+    def test_setup_logger_reads_format_and_level_from_environment(self):
+        with patch.dict(
+            os.environ,
+            {
+                "LOG_FORMAT": "json",
+                "LOG_LEVEL": "WARNING",
+                "SERVICE_NAME": "env-service",
+                "PYTHON_ENV": "production",
+            },
+            clear=False,
+        ):
+            logger = setup_logger()
+        formatter = logger.handlers[0].formatter
+        self.assertIsInstance(formatter, JSONFormatter)
+        self.assertEqual(formatter.service_name, "env-service")
+        self.assertEqual(formatter.environment, "production")
+        self.assertEqual(logger.level, logging.WARNING)
 
 
 class TestLogLatencyDecorator(unittest.TestCase):

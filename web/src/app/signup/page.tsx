@@ -20,7 +20,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useId, useState } from 'react';
 
 function getSafeNext(nextParam: string | null): string {
-  if (!nextParam || !nextParam.startsWith('/') || nextParam.startsWith('//')) {
+  if (
+    !nextParam ||
+    !nextParam.startsWith('/') ||
+    nextParam.startsWith('//') ||
+    nextParam.startsWith('/\\') ||
+    nextParam.includes('\r') ||
+    nextParam.includes('\n')
+  ) {
     return '/settings';
   }
   return nextParam;

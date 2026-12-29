@@ -1,10 +1,12 @@
+import { publicEnv } from './env';
+
 // Base URL of the Echo Gate gateway (FastAPI backend).
 //
 // Configurable at build time via NEXT_PUBLIC_API_BASE_URL — Next.js inlines
 // NEXT_PUBLIC_* variables into the client bundle during `next build`, so the
 // value must be set at build time and cannot be changed at runtime. Falls
 // back to the local development gateway when unset or empty.
-const rawApiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || '';
+const rawApiBaseUrl = publicEnv.NEXT_PUBLIC_API_BASE_URL?.trim() || '';
 
 export const isGatewayUrlConfigured = Boolean(rawApiBaseUrl);
 
