@@ -15,12 +15,14 @@ export function createHttpClient(options: {
   prefix?: string;
   timeoutMs?: number;
   throwHttpErrors?: boolean;
+  headers?: Record<string, string>;
   getToken?: () => Promise<string | null> | string | null;
 } = {}) {
   return ky.create({
     prefix: options.prefix,
     timeout: options.timeoutMs ?? 15_000,
     throwHttpErrors: options.throwHttpErrors ?? true,
+    headers: options.headers,
     retry: {
       limit: 2,
       methods: ['get', 'head', 'options'],

@@ -144,6 +144,7 @@ export function parseRoutingFromErrorPayload(
 export async function fetchCallerQuota(options: {
   apiKey?: string | null;
   accessToken?: string | null;
+  organizationId?: number | string | null;
   provider?: string | null;
   model?: string | null;
   signal?: AbortSignal;
@@ -153,7 +154,11 @@ export async function fetchCallerQuota(options: {
   if (options.model) params.set('model', options.model);
   const query = params.toString();
   const res = await fetch(`${API_ROOT}/api/v1/chat/quota${query ? `?${query}` : ''}`, {
-    headers: buildAuthHeaders(options.apiKey, options.accessToken),
+    headers: buildAuthHeaders(
+      options.apiKey,
+      options.accessToken,
+      options.organizationId
+    ),
     signal: options.signal,
   });
   if (!res.ok) return null;

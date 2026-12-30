@@ -1,8 +1,10 @@
 'use client';
 
 import { useApiKey } from '@/context/api-key-context';
-import { cn } from '@/lib/utils';
+import { useAuth } from '@/context/auth-context';
 import { API_ROOT } from '@/lib/api';
+import { buildAuthHeaders } from '@/lib/providers';
+import { cn } from '@/lib/utils';
 import { Box, Card, Flex, Heading, Text } from '@radix-ui/themes';
 import { motion } from 'framer-motion';
 import {
@@ -240,6 +242,11 @@ interface ShadowSummary {
 
 export default function AnalyticsPage() {
   const { apiKey } = useApiKey();
+  const {
+    accessToken,
+    activeOrganizationId,
+    isLoading: authLoading,
+  } = useAuth();
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [isFetching, setIsFetching] = useState(false);
@@ -256,8 +263,7 @@ export default function AnalyticsPage() {
       time_range: timeRange,
       group_by: groupBy,
     });
-    const headers: Record<string, string> = {};
-    if (apiKey) headers['X-API-Key'] = apiKey;
+    const headers = buildAuthHeaders(apiKey, accessToken, activeOrganizationId);
 
     fetch(`${API_ROOT}/api/v1/analytics/dashboard?${params.toString()}`, {
       headers,
@@ -266,7 +272,7 @@ export default function AnalyticsPage() {
         if (!res.ok) {
           if (res.status === 401) {
             throw new Error(
-              'Unauthorized (401): Valid API key required. Go to Settings to configure your key.'
+              'Unauthorized (401): Sign in or configure a valid API key in Settings.'
             );
           }
           throw new Error(`HTTP error! status: ${res.status}`);
@@ -282,9 +288,10 @@ export default function AnalyticsPage() {
       .finally(() => {
         setLoading(false);
       });
-  }, [timeRange, apiKey, groupBy]);
+  }, [timeRange, apiKey, accessToken, activeOrganizationId, groupBy]);
 
   useEffect(() => {
+    if (authLoading) return;
     let ignore = false;
     const fetchAnalytics = async () => {
       try {
@@ -292,8 +299,11 @@ export default function AnalyticsPage() {
           time_range: timeRange,
           group_by: groupBy,
         });
-        const headers: Record<string, string> = {};
-        if (apiKey) headers['X-API-Key'] = apiKey;
+        const headers = buildAuthHeaders(
+          apiKey,
+          accessToken,
+          activeOrganizationId
+        );
 
         const res = await fetch(
           `${API_ROOT}/api/v1/analytics/dashboard?${params.toString()}`,
@@ -302,7 +312,7 @@ export default function AnalyticsPage() {
         if (!res.ok) {
           if (res.status === 401) {
             throw new Error(
-              'Unauthorized (401): Valid API key required. Go to Settings to configure your key.'
+              'Unauthorized (401): Sign in or configure a valid API key in Settings.'
             );
           }
           throw new Error(`HTTP error! status: ${res.status}`);
@@ -330,14 +340,14 @@ export default function AnalyticsPage() {
     return () => {
       ignore = true;
     };
-  }, [timeRange, apiKey, groupBy]);
+  }, [timeRange, apiKey, accessToken, activeOrganizationId, authLoading, groupBy]);
 
   // Shadow-pipeline readiness is fetched separately so a slow/absent shadow
   // window never blocks the rest of the dashboard.
   useEffect(() => {
+    if (authLoading) return;
     let ignore = false;
-    const headers: Record<string, string> = {};
-    if (apiKey) headers['X-API-Key'] = apiKey;
+    const headers = buildAuthHeaders(apiKey, accessToken, activeOrganizationId);
 
     fetch(`${API_ROOT}/api/v1/shadow-cache/summary?time_range=${timeRange}`, {
       headers,
@@ -365,7 +375,7 @@ export default function AnalyticsPage() {
     return () => {
       ignore = true;
     };
-  }, [timeRange, apiKey]);
+  }, [timeRange, apiKey, accessToken, activeOrganizationId, authLoading]);
 
   const container = {
     hidden: { opacity: 0 },

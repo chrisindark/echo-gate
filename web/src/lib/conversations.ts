@@ -23,9 +23,10 @@ export interface ConversationWithMessages extends ConversationItem {
 
 export async function fetchConversations(
   apiKey?: string,
-  accessToken?: string | null
+  accessToken?: string | null,
+  organizationId?: number | string | null
 ): Promise<ConversationItem[]> {
-  const headers = buildAuthHeaders(apiKey, accessToken);
+  const headers = buildAuthHeaders(apiKey, accessToken, organizationId);
 
   const res = await fetch(`${API_ROOT}/api/v1/conversations`, { headers });
   if (!res.ok) {
@@ -41,11 +42,12 @@ export async function fetchConversations(
 export async function createConversation(
   title?: string,
   apiKey?: string,
-  accessToken?: string | null
+  accessToken?: string | null,
+  organizationId?: number | string | null
 ): Promise<ConversationItem> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...buildAuthHeaders(apiKey, accessToken),
+    ...buildAuthHeaders(apiKey, accessToken, organizationId),
   };
 
   const res = await fetch(`${API_ROOT}/api/v1/conversations`, {
@@ -66,9 +68,10 @@ export async function createConversation(
 export async function getConversation(
   conversationId: string,
   apiKey?: string,
-  accessToken?: string | null
+  accessToken?: string | null,
+  organizationId?: number | string | null
 ): Promise<ConversationWithMessages> {
-  const headers = buildAuthHeaders(apiKey, accessToken);
+  const headers = buildAuthHeaders(apiKey, accessToken, organizationId);
 
   const res = await fetch(
     `${API_ROOT}/api/v1/conversations/${conversationId}`,
@@ -88,11 +91,12 @@ export async function updateConversationTitle(
   conversationId: string,
   title: string,
   apiKey?: string,
-  accessToken?: string | null
+  accessToken?: string | null,
+  organizationId?: number | string | null
 ): Promise<ConversationItem> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...buildAuthHeaders(apiKey, accessToken),
+    ...buildAuthHeaders(apiKey, accessToken, organizationId),
   };
 
   const res = await fetch(
@@ -118,11 +122,12 @@ export async function updateConversationMessage(
   messageId: string,
   content: string,
   apiKey?: string,
-  accessToken?: string | null
+  accessToken?: string | null,
+  organizationId?: number | string | null
 ): Promise<ConversationMessage> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...buildAuthHeaders(apiKey, accessToken),
+    ...buildAuthHeaders(apiKey, accessToken, organizationId),
   };
 
   const res = await fetch(
@@ -146,9 +151,10 @@ export async function updateConversationMessage(
 export async function deleteConversation(
   conversationId: string,
   apiKey?: string,
-  accessToken?: string | null
+  accessToken?: string | null,
+  organizationId?: number | string | null
 ): Promise<boolean> {
-  const headers = buildAuthHeaders(apiKey, accessToken);
+  const headers = buildAuthHeaders(apiKey, accessToken, organizationId);
 
   const res = await fetch(
     `${API_ROOT}/api/v1/conversations/${conversationId}`,

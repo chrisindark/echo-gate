@@ -56,7 +56,7 @@ interface ApiResponse<T> {
   error?: string | null;
 }
 
-async function handleResponse<T>(res: Response): Promise<T> {
+export async function unwrapApiResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let message = `Request failed with status ${res.status}`;
     try {
@@ -71,83 +71,117 @@ async function handleResponse<T>(res: Response): Promise<T> {
   return body.response;
 }
 
-function userClient(token: string) {
+function normalizeOrgHeader(
+  organizationId?: number | string | null
+): Record<string, string> | undefined {
+  if (organizationId === null || organizationId === undefined) {
+    return undefined;
+  }
+  const trimmed = String(organizationId).trim();
+  return trimmed ? { 'X-Organization-ID': trimmed } : undefined;
+}
+
+function userClient(
+  token: string,
+  organizationId?: number | string | null
+) {
   return createHttpClient({
     prefix: API_ROOT,
     throwHttpErrors: false,
+    headers: normalizeOrgHeader(organizationId),
     getToken: () => token,
   });
 }
 
-export async function getUserProfile(token: string): Promise<UserProfile> {
-  const res = await userClient(token).get('api/v1/user/me');
-  return handleResponse<UserProfile>(res);
+export async function getUserProfile(
+  token: string,
+  organizationId?: number | string | null
+): Promise<UserProfile> {
+  const res = await userClient(token, organizationId).get('api/v1/user/me');
+  return unwrapApiResponse<UserProfile>(res);
 }
 
 export async function listUserApiKeys(
   token: string,
   skip = 0,
-  limit = 100
+  limit = 100,
+  organizationId?: number | string | null
 ): Promise<ApiKeyItem[]> {
-  const res = await userClient(token).get(
+  const res = await userClient(token, organizationId).get(
     `api/v1/user/api-keys?skip=${skip}&limit=${limit}`
   );
-  return handleResponse<ApiKeyItem[]>(res);
+  return unwrapApiResponse<ApiKeyItem[]>(res);
 }
 
 export async function createUserApiKey(
   token: string,
-  name: string
+  name: string,
+  organizationId?: number | string | null
 ): Promise<ApiKeyCreated> {
-  const res = await userClient(token).post('api/v1/user/api-keys', {
-    json: { name },
-  });
-  return handleResponse<ApiKeyCreated>(res);
+  const res = await userClient(token, organizationId).post(
+    'api/v1/user/api-keys',
+    {
+      json: { name },
+    }
+  );
+  return unwrapApiResponse<ApiKeyCreated>(res);
 }
 
 export async function revokeUserApiKey(
   token: string,
-  keyId: number
+  keyId: number,
+  organizationId?: number | string | null
 ): Promise<void> {
-  const res = await userClient(token).delete(`api/v1/user/api-keys/${keyId}`);
-  await handleResponse<null>(res);
+  const res = await userClient(token, organizationId).delete(
+    `api/v1/user/api-keys/${keyId}`
+  );
+  await unwrapApiResponse<null>(res);
 }
 
 export async function rotateUserApiKey(
   token: string,
   keyId: number,
-  graceHours = 24
+  graceHours = 24,
+  organizationId?: number | string | null
 ): Promise<ApiKeyRotated> {
-  const res = await userClient(token).post(
+  const res = await userClient(token, organizationId).post(
     `api/v1/user/api-keys/${keyId}/rotate`,
     { json: { grace_hours: graceHours } }
   );
-  return handleResponse<ApiKeyRotated>(res);
+  return unwrapApiResponse<ApiKeyRotated>(res);
 }
 
 export async function listProviderCredentials(
-  token: string
+  token: string,
+  organizationId?: number | string | null
 ): Promise<ProviderCredentialResponse[]> {
-  const res = await userClient(token).get('api/v1/user/provider-credentials');
-  return handleResponse<ProviderCredentialResponse[]>(res);
+  const res = await userClient(token, organizationId).get(
+    'api/v1/user/provider-credentials'
+  );
+  return unwrapApiResponse<ProviderCredentialResponse[]>(res);
 }
 
 export async function createProviderCredential(
   token: string,
-  data: ProviderCredentialCreate
+  data: ProviderCredentialCreate,
+  organizationId?: number | string | null
 ): Promise<ProviderCredentialResponse> {
-  const res = await userClient(token).post('api/v1/user/provider-credentials', {
-    json: data,
-  });
-  return handleResponse<ProviderCredentialResponse>(res);
+  const res = await userClient(token, organizationId).post(
+    'api/v1/user/provider-credentials',
+    {
+      json: data,
+    }
+  );
+  return unwrapApiResponse<ProviderCredentialResponse>(res);
 }
 
 export async function revokeProviderCredential(
   token: string,
-  credentialId: number
+  credentialId: number,
+  organizationId?: number | string | null
 ): Promise<void> {
-  const res = await userClient(token).delete(
+  const res = await userClient(token, organizationId).delete(
     `api/v1/user/provider-credentials/${credentialId}`
   );
-  await handleResponse<null>(res);
+  await unwrapApiResponse<null>(res);
 }

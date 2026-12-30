@@ -478,6 +478,27 @@ class TestOrganizationsApi:
         assert resp.status_code == 200
         assert resp.json()["response"]["status"] == "active"
 
+        # Add carol as invited and accept via org-level endpoint (no member_id needed)
+        current["user"] = _make_user("alice")
+        assert (
+            client.post(
+                f"/api/v1/orgs/{org_id}/members",
+                json={
+                    "user_id": "carol",
+                    "email": "carol@example.com",
+                    "scopes": ["keys:read"],
+                    "status": "invited",
+                },
+            ).status_code
+            == 201
+        )
+        current["user"] = _make_user("carol")
+        resp = client.post(f"/api/v1/orgs/{org_id}/accept")
+        assert resp.status_code == 200
+        assert resp.json()["response"]["status"] == "active"
+        assert client.post(f"/api/v1/orgs/{org_id}/accept").status_code == 409
+        current["user"] = _make_user("bob")
+
         # Bob cannot list members, add members, or delete org
         assert client.get(f"/api/v1/orgs/{org_id}/members").status_code == 403
         assert (

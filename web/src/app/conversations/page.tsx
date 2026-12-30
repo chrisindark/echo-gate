@@ -237,7 +237,13 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false);
   const [quota, setQuota] = useState<CallerQuota | null>(null);
   const { apiKey, isSettingsOpen, setIsSettingsOpen } = useApiKey();
-  const { user, accessToken, isLoading: authLoading } = useAuth();
+  const {
+    user,
+    accessToken,
+    activeOrganizationId,
+    isLoading: authLoading,
+  } = useAuth();
+  const prevOrgIdRef = useRef<number | null | undefined>(undefined);
   const {
     providers,
     modelsByProvider,
@@ -304,6 +310,7 @@ export default function ChatPage() {
     fetchCallerQuota({
       apiKey,
       accessToken,
+      organizationId: activeOrganizationId,
       provider:
         activeProvider && activeProvider !== AUTO_PROVIDER_ID
           ? activeProvider
@@ -318,7 +325,13 @@ export default function ChatPage() {
         // Quota preview is advisory; chat responses still update it from headers.
       });
     return () => controller.abort();
-  }, [apiKey, accessToken, activeProvider, activeModel]);
+  }, [
+    apiKey,
+    accessToken,
+    activeOrganizationId,
+    activeProvider,
+    activeModel,
+  ]);
 
   const [temperature, setTemperature] = useState<number>(0.7);
   const [maxTokens, setMaxTokens] = useState<number>(DEFAULT_MAX_TOKENS);
@@ -435,7 +448,12 @@ export default function ChatPage() {
     async (conversationId: string) => {
       try {
         setLoading(true);
-        const conv = await getConversation(conversationId, apiKey, accessToken);
+        const conv = await getConversation(
+          conversationId,
+          apiKey,
+          accessToken,
+          activeOrganizationId
+        );
         activeConversationIdRef.current = conv.id;
         setActiveConversationId(conv.id);
 
@@ -458,7 +476,7 @@ export default function ChatPage() {
         setLoading(false);
       }
     },
-    [apiKey, accessToken]
+    [apiKey, accessToken, activeOrganizationId]
   );
 
   const loadHash = useCallback(
@@ -469,7 +487,11 @@ export default function ChatPage() {
         const res = await fetch(
           `${API_ROOT}/api/v1/gateway-requests/by-hash/${hash}`,
           {
-            headers: buildAuthHeaders(apiKey, accessToken),
+            headers: buildAuthHeaders(
+              apiKey,
+              accessToken,
+              activeOrganizationId
+            ),
           }
         );
         const endTime = performance.now();
@@ -516,7 +538,7 @@ export default function ChatPage() {
         setLoading(false);
       }
     },
-    [apiKey, accessToken]
+    [apiKey, accessToken, activeOrganizationId]
   );
 
   // Load conversation list and check initial URL query params. A playground
@@ -526,14 +548,36 @@ export default function ChatPage() {
   useEffect(() => {
     if (authLoading) return;
     let cancelled = false;
+    const orgSwitched =
+      prevOrgIdRef.current !== undefined &&
+      prevOrgIdRef.current !== activeOrganizationId;
+    prevOrgIdRef.current = activeOrganizationId;
 
     const loadConversationsList = async () => {
       setLoadingConversations(true);
       try {
-        const list = await fetchConversations(apiKey, accessToken);
-        if (!cancelled) setConversations(list);
+        const list = await fetchConversations(
+          apiKey,
+          accessToken,
+          activeOrganizationId
+        );
+        if (!cancelled) {
+          setConversations(list);
+          if (orgSwitched) {
+            activeConversationIdRef.current = null;
+            setActiveConversationId(null);
+            setMessages([]);
+            window.history.replaceState({}, '', '/conversations');
+          }
+        }
       } catch (err) {
         console.error('Failed to load initial conversations:', err);
+        if (!cancelled && orgSwitched) {
+          setConversations([]);
+          activeConversationIdRef.current = null;
+          setActiveConversationId(null);
+          setMessages([]);
+        }
       } finally {
         // Stop the sidebar spinner as soon as the list settles; restoring the
         // active thread below runs concurrently and must not hold it open.
@@ -613,7 +657,14 @@ export default function ChatPage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, apiKey, accessToken, selectConversation, loadHash]);
+  }, [
+    authLoading,
+    apiKey,
+    accessToken,
+    activeOrganizationId,
+    selectConversation,
+    loadHash,
+  ]);
 
   const handleToggleConversationSidebar = useCallback(() => {
     setIsConversationSidebarOpen((prev) => !prev);
@@ -635,13 +686,24 @@ export default function ChatPage() {
 
   const handleDeleteConversation = useCallback(
     async (conversationId: string) => {
-      await deleteConversation(conversationId, apiKey, accessToken);
+      await deleteConversation(
+        conversationId,
+        apiKey,
+        accessToken,
+        activeOrganizationId
+      );
       setConversations((prev) => prev.filter((c) => c.id !== conversationId));
       if (activeConversationId === conversationId) {
         handleNewConversation();
       }
     },
-    [apiKey, accessToken, activeConversationId, handleNewConversation]
+    [
+      apiKey,
+      accessToken,
+      activeOrganizationId,
+      activeConversationId,
+      handleNewConversation,
+    ]
   );
 
   const handleRenameConversation = useCallback(
@@ -650,13 +712,14 @@ export default function ChatPage() {
         conversationId,
         newTitle,
         apiKey,
-        accessToken
+        accessToken,
+        activeOrganizationId
       );
       setConversations((prev) =>
         prev.map((c) => (c.id === conversationId ? updated : c))
       );
     },
-    [apiKey, accessToken]
+    [apiKey, accessToken, activeOrganizationId]
   );
 
   const handleStopStreaming = () => {
@@ -717,7 +780,12 @@ export default function ChatPage() {
       try {
         const title =
           userText.length > 35 ? userText.slice(0, 35) + '...' : userText;
-        const newConv = await createConversation(title, apiKey, accessToken);
+        const newConv = await createConversation(
+          title,
+          apiKey,
+          accessToken,
+          activeOrganizationId
+        );
         currentConvId = newConv.id;
         activeConversationIdRef.current = currentConvId;
         setActiveConversationId(currentConvId);
@@ -770,7 +838,12 @@ export default function ChatPage() {
 
     const syncTailMessageIds = async (convId: string) => {
       try {
-        const conv = await getConversation(convId, apiKey, accessToken);
+        const conv = await getConversation(
+          convId,
+          apiKey,
+          accessToken,
+          activeOrganizationId
+        );
         if (activeConversationIdRef.current !== convId) return;
         const dbMsgs = conv.messages;
         if (dbMsgs.length < 2) {
@@ -831,7 +904,7 @@ export default function ChatPage() {
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        ...buildAuthHeaders(apiKey, accessToken),
+        ...buildAuthHeaders(apiKey, accessToken, activeOrganizationId),
         ...(bypassCache ? { 'X-EchoGate-Cache': 'bypass' } : {}),
       };
 
@@ -1258,7 +1331,8 @@ export default function ChatPage() {
         msg.id,
         nextText,
         apiKey,
-        accessToken
+        accessToken,
+        activeOrganizationId
       );
       setMessages((prev) =>
         prev.map((m) =>

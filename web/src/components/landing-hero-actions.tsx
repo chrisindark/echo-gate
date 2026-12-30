@@ -3,6 +3,7 @@
 import { useAuth } from '@/context/auth-context';
 import {
   ArrowRight,
+  Building2,
   KeyRound,
   LogIn,
   LogOut,
@@ -37,7 +38,14 @@ export function LegacyHashRedirect() {
 
 export function LandingHeroActions() {
   const router = useRouter();
-  const { user, tenantId, isLoading, signOut } = useAuth();
+  const {
+    user,
+    tenantId,
+    activeOrganization,
+    pendingInvitations,
+    isLoading,
+    signOut,
+  } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
   const handleSignOut = async () => {
@@ -58,6 +66,11 @@ export function LandingHeroActions() {
           <span>
             Signed in as <strong className="font-semibold">{user.email}</strong>
           </span>
+          {activeOrganization && (
+            <span className="rounded bg-background/60 px-1.5 py-0.5 text-[10px] font-medium text-success">
+              {activeOrganization.name}
+            </span>
+          )}
           {tenantId && (
             <code className="font-mono text-[10px] bg-background/60 px-1.5 py-0.5 rounded text-success">
               {tenantId}
@@ -72,6 +85,18 @@ export function LandingHeroActions() {
             <KeyRound className="w-4 h-4" />
             <span>Manage API Keys</span>
             <ArrowRight className="w-4 h-4" />
+          </Link>
+          <Link
+            href="/orgs"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card hover:bg-muted px-5 py-3 text-sm font-semibold text-foreground transition-colors"
+          >
+            <Building2 className="w-4 h-4 text-primary" />
+            <span>Organizations</span>
+            {pendingInvitations.length > 0 && (
+              <span className="rounded-full bg-warning-surface border border-warning-border px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                {pendingInvitations.length} invite
+              </span>
+            )}
           </Link>
           <Link
             href="/playground"

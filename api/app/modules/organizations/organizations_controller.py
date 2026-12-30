@@ -388,6 +388,33 @@ def remove_member(
 
 
 @orgs_api_v1_router.post(
+    "/{org_id}/accept",
+    response_model=BaseAPIResponse[OrganizationMemberResponse],
+    summary="Accept the current user's pending organisation invitation",
+)
+def accept_my_invitation(
+    org_id: int,
+    user: UserSessionIdentity = Depends(user_auth_guard),
+    service: OrganizationService = Depends(get_organization_service),
+):
+    """Activate the caller's own invited membership for ``org_id``."""
+    try:
+        member = service.accept_invitation(
+            org_id=org_id, member_id=None, user_id=user.user_id
+        )
+    except OrganizationInvitationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Invitation for organisation ID {org_id} not found.",
+        )
+    return BaseAPIResponse.success_response(_member_to_response(member))
+
+
+@orgs_api_v1_router.post(
     "/{org_id}/members/{member_id}/accept",
     response_model=BaseAPIResponse[OrganizationMemberResponse],
     summary="Accept a pending organisation invitation",

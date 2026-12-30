@@ -3,6 +3,7 @@
 import { useApiKey } from '@/context/api-key-context';
 import { useAuth } from '@/context/auth-context';
 import { API_ROOT, isLocalGatewayUrl } from '@/lib/api';
+import { hasOrgScope } from '@/lib/orgs-api';
 import {
   ApiKeyCreated,
   ApiKeyItem,
@@ -34,12 +35,22 @@ import {
 import React, { useEffect, useState } from 'react';
 
 export function ApiKeysManager() {
-  const { accessToken, tenantId } = useAuth();
+  const {
+    accessToken,
+    tenantId,
+    activeOrganizationId,
+    activeOrganization,
+  } = useAuth();
   const { apiKey, setApiKey } = useApiKey();
+
+  const canReadKeys =
+    !activeOrganization || hasOrgScope(activeOrganization.scopes, 'keys:read');
+  const canWriteKeys =
+    !activeOrganization || hasOrgScope(activeOrganization.scopes, 'keys:write');
 
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(() =>
-    Boolean(accessToken)
+    Boolean(accessToken && canReadKeys)
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -57,11 +68,16 @@ export function ApiKeysManager() {
   const graceHours = 24;
 
   const refreshKeys = async () => {
-    if (!accessToken) return;
+    if (!accessToken || !canReadKeys) return;
     setIsLoading(true);
     setError(null);
     try {
-      const data = await listUserApiKeys(accessToken);
+      const data = await listUserApiKeys(
+        accessToken,
+        0,
+        100,
+        activeOrganizationId
+      );
       setKeys(data);
     } catch (err: unknown) {
       setError(
@@ -73,12 +89,15 @@ export function ApiKeysManager() {
   };
 
   useEffect(() => {
-    if (!accessToken) return;
+    if (!accessToken || !canReadKeys) {
+      return;
+    }
     let isMounted = true;
-    listUserApiKeys(accessToken)
+    listUserApiKeys(accessToken, 0, 100, activeOrganizationId)
       .then((data) => {
         if (isMounted) {
           setKeys(data);
+          setError(null);
           setIsLoading(false);
         }
       })
@@ -94,21 +113,25 @@ export function ApiKeysManager() {
     return () => {
       isMounted = false;
     };
-  }, [accessToken]);
+  }, [accessToken, activeOrganizationId, canReadKeys]);
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken || !newKeyName.trim()) return;
+    if (!accessToken || !newKeyName.trim() || !canWriteKeys) return;
 
     setIsCreating(true);
     setError(null);
     try {
-      const created = await createUserApiKey(accessToken, newKeyName.trim());
+      const created = await createUserApiKey(
+        accessToken,
+        newKeyName.trim(),
+        activeOrganizationId
+      );
       setIsCreateOpen(false);
       setNewKeyName('');
       setRevealedKey(created);
-      // Automatically set as active key in local playground if none set
-      if (!apiKey) {
+      // Only auto-set personal browser key; signed-in org sessions use Bearer + X-Organization-ID.
+      if (!apiKey && activeOrganizationId === null) {
         setApiKey(created.api_key);
       }
       await refreshKeys();
@@ -122,7 +145,7 @@ export function ApiKeysManager() {
   };
 
   const handleRevokeKey = async (keyId: number) => {
-    if (!accessToken) return;
+    if (!accessToken || !canWriteKeys) return;
     if (
       !confirm(
         'Are you sure you want to revoke this API key? Applications using it will immediately be rejected.'
@@ -132,7 +155,7 @@ export function ApiKeysManager() {
     }
 
     try {
-      await revokeUserApiKey(accessToken, keyId);
+      await revokeUserApiKey(accessToken, keyId, activeOrganizationId);
       await refreshKeys();
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Failed to revoke key.');
@@ -140,10 +163,15 @@ export function ApiKeysManager() {
   };
 
   const handleRotateKey = async (keyId: number) => {
-    if (!accessToken) return;
+    if (!accessToken || !canWriteKeys) return;
     setRotatingKeyId(keyId);
     try {
-      const result = await rotateUserApiKey(accessToken, keyId, graceHours);
+      const result = await rotateUserApiKey(
+        accessToken,
+        keyId,
+        graceHours,
+        activeOrganizationId
+      );
       setRevealedKey(result.new_key);
       await refreshKeys();
     } catch (err: unknown) {
@@ -191,7 +219,9 @@ export function ApiKeysManager() {
               size="4"
               className="tracking-tight font-semibold text-foreground"
             >
-              Production Tenant API Keys
+              {activeOrganization
+                ? `${activeOrganization.name} API Keys`
+                : 'Production Tenant API Keys'}
             </Heading>
             <Badge
               color="blue"
@@ -212,16 +242,17 @@ export function ApiKeysManager() {
           </Text>
         </div>
 
-        <Dialog.Root open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <Dialog.Trigger>
-            <button
-              type="button"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white whitespace-nowrap bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 active:scale-[0.98] transition-all duration-200 cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Generate New Key</span>
-            </button>
-          </Dialog.Trigger>
+        {canWriteKeys && (
+          <Dialog.Root open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+            <Dialog.Trigger>
+              <button
+                type="button"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white whitespace-nowrap bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 active:scale-[0.98] transition-all duration-200 cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Generate New Key</span>
+              </button>
+            </Dialog.Trigger>
 
           <Dialog.Content maxWidth="450px" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <Dialog.Title>Generate API Key</Dialog.Title>
@@ -261,7 +292,15 @@ export function ApiKeysManager() {
             </form>
           </Dialog.Content>
         </Dialog.Root>
+        )}
       </div>
+
+      {!canReadKeys ? (
+        <div className="p-4 rounded-xl border border-border bg-muted/30 text-xs text-muted-foreground">
+          Your membership in <strong>{activeOrganization?.name}</strong> does
+          not include the <code className="font-mono">keys:read</code> scope.
+        </div>
+      ) : null}
 
       {error && (
         <div className="p-3.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-1.5">
@@ -294,6 +333,7 @@ export function ApiKeysManager() {
       )}
 
       {/* Keys List Table */}
+      {canReadKeys && (
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
@@ -326,14 +366,16 @@ export function ApiKeysManager() {
                       <p className="text-xs text-muted-foreground">
                         No API keys generated for this tenant yet.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => setIsCreateOpen(true)}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-sm shadow-blue-500/20 transition-all active:scale-[0.98] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Create your first key</span>
-                      </button>
+                      {canWriteKeys && (
+                        <button
+                          type="button"
+                          onClick={() => setIsCreateOpen(true)}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-sm shadow-blue-500/20 transition-all active:scale-[0.98] cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Create your first key</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </td>
@@ -377,7 +419,7 @@ export function ApiKeysManager() {
                       {formatDate(k.expires_at)}
                     </td>
                     <td className="py-3 px-3 text-right space-x-2 font-sans">
-                      {k.is_active && (
+                      {k.is_active && canWriteKeys && (
                         <>
                           <button
                             type="button"
@@ -412,6 +454,7 @@ export function ApiKeysManager() {
           </tbody>
         </table>
       </div>
+      )}
 
       {/* One-Time Key Reveal Modal */}
       <Dialog.Root
@@ -466,19 +509,26 @@ export function ApiKeysManager() {
               </div>
 
               <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setApiKey(revealedKey.api_key);
-                    alert(
-                      'Key set as active gateway credential for your browser session!'
-                    );
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 transition-all active:scale-[0.98] cursor-pointer"
-                >
-                  <Key className="w-3.5 h-3.5" />
-                  <span>Use as Active Key in Playground</span>
-                </button>
+                {activeOrganizationId === null ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApiKey(revealedKey.api_key);
+                      alert(
+                        'Key set as active gateway credential for your browser session!'
+                      );
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <Key className="w-3.5 h-3.5" />
+                    <span>Use as Active Key in Playground</span>
+                  </button>
+                ) : (
+                  <Text size="1" color="gray">
+                    Console pages automatically use your active organization
+                    session.
+                  </Text>
+                )}
                 <Dialog.Close>
                   <Button
                     variant="solid"

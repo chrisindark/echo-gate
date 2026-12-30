@@ -1,6 +1,7 @@
 'use client';
 
 import { useAuth } from '@/context/auth-context';
+import { hasOrgScope } from '@/lib/orgs-api';
 import {
   ProviderCredentialResponse,
   createProviderCredential,
@@ -29,13 +30,23 @@ import {
 import React, { useEffect, useState } from 'react';
 
 export function ProviderCredentialsManager() {
-  const { accessToken } = useAuth();
+  const {
+    accessToken,
+    tenantId,
+    activeOrganizationId,
+    activeOrganization,
+  } = useAuth();
+
+  const canReadByok =
+    !activeOrganization || hasOrgScope(activeOrganization.scopes, 'byok:read');
+  const canWriteByok =
+    !activeOrganization || hasOrgScope(activeOrganization.scopes, 'byok:write');
 
   const [credentials, setCredentials] = useState<
     ProviderCredentialResponse[]
   >([]);
   const [isLoading, setIsLoading] = useState<boolean>(() =>
-    Boolean(accessToken)
+    Boolean(accessToken && canReadByok)
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -53,11 +64,14 @@ export function ProviderCredentialsManager() {
   const [copied, setCopied] = useState(false);
 
   const refreshCredentials = async () => {
-    if (!accessToken) return;
+    if (!accessToken || !canReadByok) return;
     setIsLoading(true);
     setError(null);
     try {
-      const data = await listProviderCredentials(accessToken);
+      const data = await listProviderCredentials(
+        accessToken,
+        activeOrganizationId
+      );
       setCredentials(data);
     } catch (err: unknown) {
       setError(
@@ -71,12 +85,15 @@ export function ProviderCredentialsManager() {
   };
 
   useEffect(() => {
-    if (!accessToken) return;
+    if (!accessToken || !canReadByok) {
+      return;
+    }
     let isMounted = true;
-    listProviderCredentials(accessToken)
+    listProviderCredentials(accessToken, activeOrganizationId)
       .then((data) => {
         if (isMounted) {
           setCredentials(data);
+          setError(null);
           setIsLoading(false);
         }
       })
@@ -94,12 +111,13 @@ export function ProviderCredentialsManager() {
     return () => {
       isMounted = false;
     };
-  }, [accessToken]);
+  }, [accessToken, activeOrganizationId, canReadByok]);
 
   const handleCreateCredential = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
       !accessToken ||
+      !canWriteByok ||
       !provider.trim() ||
       !label.trim() ||
       !apiKey.trim()
@@ -110,11 +128,15 @@ export function ProviderCredentialsManager() {
     setIsCreating(true);
     setError(null);
     try {
-      await createProviderCredential(accessToken, {
-        provider: provider.trim(),
-        label: label.trim(),
-        api_key: apiKey.trim(),
-      });
+      await createProviderCredential(
+        accessToken,
+        {
+          provider: provider.trim(),
+          label: label.trim(),
+          api_key: apiKey.trim(),
+        },
+        activeOrganizationId
+      );
       // Show the entered secret exactly once, then drop it from the form.
       setRevealedSecret(apiKey.trim());
       setCopied(false);
@@ -140,7 +162,7 @@ export function ProviderCredentialsManager() {
   };
 
   const handleRevokeCredential = async (credentialId: number) => {
-    if (!accessToken) return;
+    if (!accessToken || !canWriteByok) return;
     if (
       !confirm(
         'Are you sure you want to revoke this provider credential? Requests using it will immediately fall back to platform credentials.'
@@ -150,7 +172,11 @@ export function ProviderCredentialsManager() {
     }
 
     try {
-      await revokeProviderCredential(accessToken, credentialId);
+      await revokeProviderCredential(
+        accessToken,
+        credentialId,
+        activeOrganizationId
+      );
       await refreshCredentials();
     } catch (err: unknown) {
       alert(
@@ -199,8 +225,18 @@ export function ProviderCredentialsManager() {
               size="4"
               className="tracking-tight font-semibold text-foreground"
             >
-              Bring Your Own Provider Keys
+              {activeOrganization
+                ? `${activeOrganization.name} Provider Keys (BYOK)`
+                : 'Bring Your Own Provider Keys'}
             </Heading>
+            <Badge
+              color="blue"
+              variant="surface"
+              size="1"
+              className="font-mono text-[10px] tracking-wide"
+            >
+              {tenantId || 'Personal Tenant'}
+            </Badge>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-success-surface text-success border border-success-border">
               <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
               Encrypted
@@ -212,16 +248,17 @@ export function ProviderCredentialsManager() {
           </Text>
         </div>
 
-        <Dialog.Root open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <Dialog.Trigger>
-            <button
-              type="button"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 whitespace-nowrap transition-all active:scale-[0.98] cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Add Provider Key</span>
-            </button>
-          </Dialog.Trigger>
+        {canWriteByok && (
+          <Dialog.Root open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+            <Dialog.Trigger>
+              <button
+                type="button"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 whitespace-nowrap transition-all active:scale-[0.98] cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Add Provider Key</span>
+              </button>
+            </Dialog.Trigger>
 
           <Dialog.Content maxWidth="450px" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <Dialog.Title>Add Provider Key</Dialog.Title>
@@ -294,7 +331,15 @@ export function ProviderCredentialsManager() {
             </form>
           </Dialog.Content>
         </Dialog.Root>
+        )}
       </div>
+
+      {!canReadByok && (
+        <div className="p-4 rounded-xl border border-border bg-muted/30 text-xs text-muted-foreground">
+          Your membership in <strong>{activeOrganization?.name}</strong> does
+          not include the <code className="font-mono">byok:read</code> scope.
+        </div>
+      )}
 
       {error && (
         <div className="p-3.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-1.5">
@@ -306,6 +351,7 @@ export function ProviderCredentialsManager() {
       )}
 
       {/* Credentials List Table */}
+      {canReadByok && (
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
@@ -339,14 +385,16 @@ export function ProviderCredentialsManager() {
                       <p className="text-xs text-muted-foreground">
                         No provider credentials stored for this tenant yet.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => setIsCreateOpen(true)}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 transition-all active:scale-[0.98] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add your first provider key</span>
-                      </button>
+                      {canWriteByok && (
+                        <button
+                          type="button"
+                          onClick={() => setIsCreateOpen(true)}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 transition-all active:scale-[0.98] cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add your first provider key</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </td>
@@ -384,7 +432,7 @@ export function ProviderCredentialsManager() {
                     {formatDate(credential.last_used_at)}
                   </td>
                   <td className="py-3 px-3 text-right font-sans">
-                    {credential.is_active && (
+                    {credential.is_active && canWriteByok && (
                       <button
                         type="button"
                         onClick={() => handleRevokeCredential(credential.id)}
@@ -402,6 +450,7 @@ export function ProviderCredentialsManager() {
           </tbody>
         </table>
       </div>
+      )}
 
       {/* One-Time Secret Reveal Modal */}
       <Dialog.Root
