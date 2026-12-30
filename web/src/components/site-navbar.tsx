@@ -20,7 +20,14 @@ import { useEffect, useRef, useState } from 'react';
 export function SiteNavbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, tenantId, isLoading, signOut } = useAuth();
+  const {
+    user,
+    tenantId,
+    activeOrganization,
+    pendingInvitations,
+    isLoading,
+    signOut,
+  } = useAuth();
   const { toggleTheme } = useTheme();
 
   const headerRef = useRef<HTMLElement>(null);
@@ -237,15 +244,26 @@ export function SiteNavbar() {
                         ? 'bg-primary/15 text-primary border border-primary/25'
                         : 'text-foreground bg-muted/40 hover:bg-muted border border-border/70'
                     )}
-                    title={tenantId ? `Tenant: ${tenantId}` : undefined}
+                    title={
+                      tenantId
+                        ? `${activeOrganization ? activeOrganization.name : 'Personal'}: ${tenantId}`
+                        : undefined
+                    }
                   >
                     <KeyRound
                       className="w-3.5 h-3.5 text-primary"
                       aria-hidden="true"
                     />
                     <span className="max-w-[160px] truncate">
-                      {user.email || 'API Keys'}
+                      {activeOrganization
+                        ? activeOrganization.name
+                        : user.email || 'API Keys'}
                     </span>
+                    {pendingInvitations.length > 0 && (
+                      <span className="rounded-full bg-warning-surface border border-warning-border px-1.5 py-0.25 text-[9px] font-semibold text-warning">
+                        {pendingInvitations.length}
+                      </span>
+                    )}
                   </Link>
                 </li>
                 <li>

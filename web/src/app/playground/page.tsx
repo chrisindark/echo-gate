@@ -157,7 +157,12 @@ export default function Home() {
   const [stopped, setStopped] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const { apiKey, setApiKey, isSettingsOpen, setIsSettingsOpen } = useApiKey();
-  const { user, accessToken, isLoading: authLoading } = useAuth();
+  const {
+    user,
+    accessToken,
+    activeOrganizationId,
+    isLoading: authLoading,
+  } = useAuth();
   const {
     providers,
     modelsByProvider,
@@ -196,6 +201,7 @@ export default function Home() {
     fetchCallerQuota({
       apiKey,
       accessToken,
+      organizationId: activeOrganizationId,
       provider:
         activeProvider && activeProvider !== AUTO_PROVIDER_ID
           ? activeProvider
@@ -210,7 +216,14 @@ export default function Home() {
         // Quota preview is advisory; chat responses still update it from headers.
       });
     return () => controller.abort();
-  }, [apiKey, accessToken, authLoading, activeProvider, activeModel]);
+  }, [
+    apiKey,
+    accessToken,
+    activeOrganizationId,
+    authLoading,
+    activeProvider,
+    activeModel,
+  ]);
 
   const [temperature, setTemperature] = useState<number>(0.7);
   const [maxTokens, setMaxTokens] = useState<number>(DEFAULT_MAX_TOKENS);
@@ -278,7 +291,11 @@ export default function Home() {
         const res = await fetch(
           `${API_ROOT}/api/v1/gateway-requests/by-hash/${hash}`,
           {
-            headers: buildAuthHeaders(apiKey, accessToken),
+            headers: buildAuthHeaders(
+              apiKey,
+              accessToken,
+              activeOrganizationId
+            ),
           }
         );
         const endTime = performance.now();
@@ -313,7 +330,7 @@ export default function Home() {
         setLoading(false);
       }
     },
-    [apiKey, accessToken]
+    [apiKey, accessToken, activeOrganizationId]
   );
 
   const loadedHashRef = useRef<string | null>(null);
@@ -363,7 +380,7 @@ export default function Home() {
     if (loadedHashRef.current === hash) return;
     loadedHashRef.current = hash;
     loadHash(hash);
-  }, [authLoading, apiKey, accessToken, loadHash]);
+  }, [authLoading, apiKey, accessToken, activeOrganizationId, loadHash]);
 
   const handleSubmit = async () => {
     const text = prompt.trim();
@@ -391,7 +408,7 @@ export default function Home() {
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        ...buildAuthHeaders(apiKey, accessToken),
+        ...buildAuthHeaders(apiKey, accessToken, activeOrganizationId),
       };
 
       if (!activeModel) {

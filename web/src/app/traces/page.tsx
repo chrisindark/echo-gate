@@ -2,8 +2,10 @@
 
 import { TraceDetailView, TraceLog } from '@/components/trace-detail-view';
 import { useApiKey } from '@/context/api-key-context';
-import { cn } from '@/lib/utils';
+import { useAuth } from '@/context/auth-context';
 import { API_ROOT } from '@/lib/api';
+import { buildAuthHeaders } from '@/lib/providers';
+import { cn } from '@/lib/utils';
 import { Card, Heading, Text } from '@radix-ui/themes';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -32,6 +34,11 @@ type TimeRangeFilter =
 
 export default function TracesPage() {
   const { apiKey } = useApiKey();
+  const {
+    accessToken,
+    activeOrganizationId,
+    isLoading: authLoading,
+  } = useAuth();
   const [traces, setTraces] = useState<TraceLog[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -64,6 +71,7 @@ export default function TracesPage() {
   }, [selectedTrace]);
 
   useEffect(() => {
+    if (authLoading) return;
     let ignore = false;
     const load = async () => {
       try {
@@ -89,8 +97,11 @@ export default function TracesPage() {
         if (errorsOnly) params.append('has_error', 'true');
         if (falsePositivesOnly) params.append('is_false_positive', 'true');
 
-        const headers: Record<string, string> = {};
-        if (apiKey) headers['X-API-Key'] = apiKey;
+        const headers = buildAuthHeaders(
+          apiKey,
+          accessToken,
+          activeOrganizationId
+        );
 
         const res = await fetch(
           `${API_ROOT}/api/v1/gateway-requests/?${params.toString()}`,
@@ -99,7 +110,7 @@ export default function TracesPage() {
         if (!res.ok) {
           if (res.status === 401) {
             throw new Error(
-              'Unauthorized (401): Valid API key required. Go to Settings to configure your key.'
+              'Unauthorized (401): Sign in or configure a valid API key in Settings.'
             );
           }
           throw new Error(`HTTP error! status: ${res.status}`);
@@ -150,6 +161,9 @@ export default function TracesPage() {
     errorsOnly,
     falsePositivesOnly,
     apiKey,
+    accessToken,
+    activeOrganizationId,
+    authLoading,
     refreshKey,
   ]);
 

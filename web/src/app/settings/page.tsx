@@ -6,6 +6,7 @@ import { ProviderCredentialsManager } from '@/components/provider-credentials-ma
 import { useApiKey } from '@/context/api-key-context';
 import { useAuth } from '@/context/auth-context';
 import { API_ROOT } from '@/lib/api';
+import { acceptOrgInvitation } from '@/lib/orgs-api';
 import {
   Badge,
   Button,
@@ -15,6 +16,7 @@ import {
   TextField,
 } from '@radix-ui/themes';
 import {
+  AlertTriangle,
   ArrowRight,
   Building2,
   Check,
@@ -30,19 +32,40 @@ import {
   Lock,
   LogIn,
   LogOut,
+  MailCheck,
   RefreshCw,
   Save,
   Server,
   Shield,
   ShieldCheck,
+  UserCheck,
   UserPlus,
   Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 
 export default function SettingsPage() {
-  const { user, tenantId, signOut, isConfigured, updatePassword } = useAuth();
+  const {
+    user,
+    accessToken,
+    tenantId,
+    organizations,
+    pendingInvitations,
+    activeOrganizationId,
+    activeOrganization,
+    setActiveOrganizationId,
+    refreshOrganizations,
+    pendingOrgProvisionError,
+    dismissPendingOrgError,
+    signOut,
+    isConfigured,
+    updatePassword,
+  } = useAuth();
+  const workspaceSelectId = useId();
+  const [copiedUserId, setCopiedUserId] = useState(false);
+  const [acceptingOrgId, setAcceptingOrgId] = useState<number | null>(null);
+  const [orgActionError, setOrgActionError] = useState<string | null>(null);
   const {
     apiKey,
     setApiKey,
@@ -142,7 +165,8 @@ export default function SettingsPage() {
                   {user.email}
                 </div>
                 <div className="text-muted-foreground font-mono text-[11px] truncate max-w-[220px] sm:max-w-[280px]">
-                  Tenant: {tenantId}
+                  {activeOrganization ? activeOrganization.name : 'Personal'} ·{' '}
+                  {tenantId}
                 </div>
               </div>
               <Button
@@ -161,6 +185,220 @@ export default function SettingsPage() {
         {/* Supabase SaaS Logged-In User View */}
         {user ? (
           <>
+            <Card size="3" className="p-6 border-border/80 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Building2
+                      className="w-4 h-4 text-primary"
+                      aria-hidden="true"
+                    />
+                    <Heading size="4">Active Workspace &amp; Organizations</Heading>
+                    <Badge
+                      size="1"
+                      color={activeOrganization ? 'blue' : 'gray'}
+                      variant="surface"
+                    >
+                      {activeOrganization
+                        ? activeOrganization.name
+                        : 'Personal Tenant'}
+                    </Badge>
+                  </div>
+                  <Text size="2" color="gray" as="p">
+                    Switch workspaces to manage personal or organization API
+                    keys and BYOK provider credentials, or invite teammates.
+                  </Text>
+                </div>
+
+                <Link
+                  href="/orgs"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted px-3.5 py-2 text-xs font-semibold text-foreground shrink-0"
+                >
+                  <Building2
+                    className="w-3.5 h-3.5 text-primary"
+                    aria-hidden="true"
+                  />
+                  <span>Manage Organizations</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+
+              {pendingOrgProvisionError && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-3 rounded-lg bg-warning-surface border border-warning-border text-warning text-xs flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle
+                      className="w-4 h-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>{pendingOrgProvisionError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={dismissPendingOrgError}
+                    className="underline cursor-pointer shrink-0"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {orgActionError && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2"
+                >
+                  <AlertTriangle
+                    className="w-4 h-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{orgActionError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor={workspaceSelectId}
+                    className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                  >
+                    Workspace Scope
+                  </label>
+                  <div className="relative">
+                    <select
+                      id={workspaceSelectId}
+                      value={
+                        activeOrganizationId !== null
+                          ? String(activeOrganizationId)
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setActiveOrganizationId(
+                          raw ? Number.parseInt(raw, 10) : null
+                        );
+                      }}
+                      className="w-full min-h-10 appearance-none rounded-xl border border-border bg-background/60 pl-3 pr-8 py-2 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                    >
+                      <option value="">
+                        Personal Tenant (usr_{user.id})
+                      </option>
+                      {organizations.map((org) => (
+                        <option key={org.id} value={String(org.id)}>
+                          {org.name} ({org.tenant_id})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-muted-foreground">
+                      Your Supabase User ID (for org invites)
+                    </div>
+                    <code className="font-mono text-xs text-foreground truncate block">
+                      {user.id}
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(user.id);
+                      setCopiedUserId(true);
+                      setTimeout(() => setCopiedUserId(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card hover:bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground cursor-pointer shrink-0"
+                  >
+                    {copiedUserId ? (
+                      <>
+                        <Check
+                          className="w-3.5 h-3.5 text-success"
+                          aria-hidden="true"
+                        />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copy ID</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {pendingInvitations.length > 0 && (
+                <div className="p-3.5 rounded-xl border border-warning-border bg-warning-surface/40 space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-warning">
+                    <MailCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      You have {pendingInvitations.length} pending organization
+                      invitation{pendingInvitations.length > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {pendingInvitations.map((invite) => (
+                      <div
+                        key={invite.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-foreground">
+                            {invite.name}
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {invite.scopes.join(', ')}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={acceptingOrgId === invite.id || !accessToken}
+                          onClick={async () => {
+                            if (!accessToken) return;
+                            setAcceptingOrgId(invite.id);
+                            setOrgActionError(null);
+                            try {
+                              await acceptOrgInvitation(accessToken, invite.id);
+                              await refreshOrganizations();
+                              setActiveOrganizationId(invite.id);
+                            } catch (err: unknown) {
+                              setOrgActionError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Failed to accept invitation.'
+                              );
+                            } finally {
+                              setAcceptingOrgId(null);
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          <UserCheck
+                            className="w-3.5 h-3.5"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {acceptingOrgId === invite.id
+                              ? 'Accepting...'
+                              : 'Accept & Switch'}
+                          </span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </Card>
+
             <Card size="3" className="p-6 border-border/80 space-y-4">
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-primary" />
@@ -209,8 +447,10 @@ export default function SettingsPage() {
                 </form>
               )}
             </Card>
-            <ApiKeysManager />
-            <ProviderCredentialsManager />
+            <ApiKeysManager key={`keys-${activeOrganizationId ?? 'personal'}`} />
+            <ProviderCredentialsManager
+              key={`byok-${activeOrganizationId ?? 'personal'}`}
+            />
           </>
         ) : isConfigured ? (
           <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-br from-card via-card to-primary/[0.04] p-6 sm:p-7 shadow-xs space-y-6">

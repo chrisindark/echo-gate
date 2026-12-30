@@ -632,20 +632,20 @@ class OrganizationService:
             return True
 
     def accept_invitation(
-        self, org_id: int, member_id: int, user_id: str
+        self, org_id: int, member_id: int | None, user_id: str
     ) -> OrganizationMember | None:
         """Activate an invited membership belonging to ``user_id``."""
         with self._get_session() as session:
             if self._lock_organization(session, org_id) is None:
                 return None
+            filters = [
+                OrganizationMember.org_id == org_id,
+                OrganizationMember.user_id == user_id,
+            ]
+            if member_id is not None:
+                filters.append(OrganizationMember.id == member_id)
             member = session.scalar(
-                select(OrganizationMember)
-                .where(
-                    OrganizationMember.id == member_id,
-                    OrganizationMember.org_id == org_id,
-                    OrganizationMember.user_id == user_id,
-                )
-                .with_for_update()
+                select(OrganizationMember).where(*filters).with_for_update()
             )
             if member is None:
                 return None

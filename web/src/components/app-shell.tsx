@@ -26,6 +26,7 @@ const CONSOLE_TITLES: [string, string][] = [
   ['/admin/explorer', 'Cache Explorer'],
   ['/admin/policies', 'Tenant Policies'],
   ['/admin/keys', 'API Keys'],
+  ['/orgs', 'Organizations'],
   ['/settings', 'Settings'],
 ];
 

@@ -8,6 +8,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   BarChart3,
+  Building2,
+  ChevronDown,
   Database,
   GaugeCircle,
   Home,
@@ -29,7 +31,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 
 const SIDEBAR_COLLAPSED_KEY = 'echo_gate_sidebar_collapsed';
 
@@ -45,7 +47,17 @@ export function AppSidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { apiKey, adminKey } = useApiKey();
-  const { user, tenantId, signOut } = useAuth();
+  const {
+    user,
+    tenantId,
+    organizations,
+    pendingInvitations,
+    activeOrganizationId,
+    activeOrganization,
+    setActiveOrganizationId,
+    signOut,
+  } = useAuth();
+  const workspaceSelectId = useId();
   const { toggleTheme } = useTheme();
   const isClient = useSyncExternalStore(
     () => () => {},
@@ -153,6 +165,7 @@ export function AppSidebar({
           },
         ]
       : []),
+    { name: 'Organizations', path: '/orgs', icon: Building2 },
     { name: 'Settings', path: '/settings', icon: Settings },
   ];
 
@@ -209,6 +222,58 @@ export function AppSidebar({
           </div>
         )}
       </div>
+
+      {/* Workspace Switcher */}
+      {user && !collapsed && (
+        <div className="px-2.5 py-2 border-b border-border/70 bg-muted/20 space-y-1.5 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor={workspaceSelectId}
+              className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1"
+            >
+              <Building2 className="w-3 h-3" aria-hidden="true" />
+              <span>Workspace</span>
+            </label>
+            <Link
+              href="/orgs"
+              className="inline-flex items-center gap-1 text-[10px] font-medium text-primary hover:underline"
+            >
+              <span>Manage</span>
+              {pendingInvitations.length > 0 && (
+                <span className="inline-flex items-center justify-center rounded-full bg-amber-500/20 border border-amber-500/40 text-warning px-1.5 py-0.25 text-[9px] font-semibold">
+                  {pendingInvitations.length} invite
+                </span>
+              )}
+            </Link>
+          </div>
+          <div className="relative">
+            <select
+              id={workspaceSelectId}
+              value={activeOrganizationId !== null ? String(activeOrganizationId) : ''}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setActiveOrganizationId(raw ? Number.parseInt(raw, 10) : null);
+              }}
+              className="w-full appearance-none rounded-lg border border-border bg-card pl-2.5 pr-7 py-1.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-primary cursor-pointer truncate"
+            >
+              <option value="">Personal Tenant</option>
+              {organizations.length > 0 && (
+                <optgroup label="Organizations">
+                  {organizations.map((org) => (
+                    <option key={org.id} value={String(org.id)}>
+                      {org.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Navigation */}
       <nav
@@ -280,6 +345,11 @@ export function AppSidebar({
                 )}
               />
               <span className="relative z-10 truncate">{route.name}</span>
+              {route.path === '/orgs' && pendingInvitations.length > 0 && (
+                <span className="relative z-10 ml-auto rounded-full bg-warning-surface border border-warning-border px-1.5 py-0.5 text-[9px] font-semibold text-warning">
+                  {pendingInvitations.length}
+                </span>
+              )}
             </Link>
           );
         })}
@@ -300,7 +370,7 @@ export function AppSidebar({
               href="/settings"
               title={
                 user
-                  ? `Account: ${user.email} (${tenantId})`
+                  ? `Account: ${user.email} (${activeOrganization ? activeOrganization.name : 'Personal'}: ${tenantId})`
                   : `Identity: ${apiKey ? 'from API key' : 'anonymous'}`
               }
               className={cn(
@@ -342,8 +412,15 @@ export function AppSidebar({
                   <div className="truncate text-foreground font-medium">
                     {user.email}
                   </div>
-                  <span className="font-mono text-[9px] bg-primary/10 text-primary border border-primary/20 px-1.5 py-0.5 rounded truncate max-w-[84px] shrink-0">
-                    {tenantId}
+                  <span
+                    title={
+                      activeOrganization
+                        ? `${activeOrganization.name} (${tenantId})`
+                        : tenantId || undefined
+                    }
+                    className="font-mono text-[9px] bg-primary/10 text-primary border border-primary/20 px-1.5 py-0.5 rounded truncate max-w-[96px] shrink-0"
+                  >
+                    {activeOrganization ? activeOrganization.name : tenantId}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">

@@ -12,6 +12,7 @@ changes' entry with a `[BREAKING]` marker.
 
 ### Added
 
+- Multi-organisation workspaces in the web console: organisation CRUD, scoped member management with invitations and `POST /api/v1/orgs/{org_id}/accept`, workspace switching across playground/conversations/analytics/traces/keys/BYOK, and org-provisioning on signup (email confirmation or OAuth) without cross-account intent leakage
 - Unified local environment loading: `api/app/__init__.py` loads `api/app/.env.development` before submodules when `PYTHON_ENV=development` (no generic `.env` mixing); `dev.sh` defaults `PYTHON_ENV=development`; Docker Compose dev/prod load the same `.env.development` via `env_file` while overriding only container-network hostnames
 
 - HTTP `HEAD` support on every `GET` route for uptime monitors (same status/headers including `Content-Length`, empty body) via the outer HEAD middleware

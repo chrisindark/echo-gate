@@ -36,17 +36,21 @@ compatibility.
 | -------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `X-API-Key`                                        | analytics, gateway-requests, llm-usage reads, chat, conversations, user keys | Resolved server-side to a `tenant_id`/`user_id`; establishes the Postgres RLS context. **Required** by analytics, gateway-requests, and llm-usage reads; **optional but validated** on chat and conversations. |
 | `Authorization: Bearer <key>`                      | same                                                                         | Alias for `X-API-Key` so OpenAI SDK clients work unchanged. `X-API-Key` takes precedence when both are sent.                                                                                                   |
+| `Authorization: Bearer <supabase-jwt>` (+ optional `X-Organization-ID`) | `/api/v1/user/*`, `/api/v1/orgs/*`, and org-scoped data-plane routes | Human user session. `X-Organization-ID` verifies active organisation membership (numeric org id, slug, or `org_...` tenant id), rebinds tenant/RLS to the organisation tenant, and enforces the member's org scopes (`org:*`, `<resource>:read|write`). |
 | `X-Admin-Key`                                      | `/api/v1/admin/*`, trace/usage writes, verifier                              | Scoped operator credential. Required by every admin route; see [Admin authentication](#admin-authentication).                                                                                                  |
 | `X-Session-ID` / `X-EchoGate-Session-ID`           | chat                                                                         | Binds the request to a session cache scope.                                                                                                                                                                    |
 | `X-Conversation-ID` / `X-EchoGate-Conversation-ID` | chat                                                                         | Binds the request to a conversation cache scope.                                                                                                                                                               |
 | `Idempotency-Key`                                  | chat, messages                                                               | Optional. Replays the stored non-streaming response for the same tenant + key + request hash; same key with a different body returns `409`. Streaming requests with an idempotency key are rejected (`400`).   |
 | `X-Request-ID` / `X-Correlation-ID`                | all                                                                          | Accepted and echoed back for tracing.                                                                                                                                                                          |
 
-`X-API-Key` (or its Bearer alias) is the **only** source of tenant and user
-identity. `tenant_id` and `user_id` are not request fields: a body carrying them
-is parsed and the values discarded. The former caller-supplied `X-Tenant-ID` /
-`X-User-ID` headers are ignored — honouring them let anyone who could reach the
-gateway choose the tenant its request ran as.
+`X-API-Key` (or its Bearer alias) or a verified Supabase user JWT are the **only**
+sources of tenant and user identity. `tenant_id` and `user_id` are not request
+fields: a body carrying them is parsed and the values discarded. The former
+caller-supplied `X-Tenant-ID` / `X-User-ID` headers are ignored — honouring them
+let anyone who could reach the gateway choose the tenant its request ran as.
+An org context is never caller-selected without membership verification; an
+unknown/inactive membership is rejected with `403` (and the endpoint-specific
+scope may then return `403` as well).
 
 The chat controller also accepts `session_id` and `conversation_id` in the JSON
 body; body values win over headers.
@@ -277,9 +281,30 @@ entries) are known-priced at $0 and are not unpriced.
 | `PATCH`/`DELETE`       | `/api/v1/admin/tenant-models/{tenant_id}/{service}/{model}` | Activate/deactivate or delete an allowlist row (`keys:write`).                                                                                                                                |
 | `POST`                 | `/api/v1/admin/provider-credentials/kek/rewrap` | Re-encrypt active BYOK credentials to a target KEK version (`byok:admin`); returns `rewrapped`/`skipped` counts.                                                                                         |
 
+### Organizations and workspaces (Supabase auth)
+
+Each organisation owns an isolated `org_<uuid>` tenant. Members carry org-scoped
+permissions from the fixed org-safe set (`org:read`, `org:write`,
+`members:read`, `members:write`, `keys:read`, `keys:write`, `byok:read`,
+`byok:write`, `gateway:read`, `gateway:write`, `cache:read`, `usage:read`,
+`quota:read`, `policy:read`, `policy:write`, or `org:*`). Organisation routes
+authenticate with the user's Supabase JWT and must **not** send a stale
+`X-Organization-ID` header.
+
+| Method   | Path                                              | Notes |
+| -------- | ------------------------------------------------- | ----- |
+| `GET`    | `/api/v1/orgs/scopes`                             | List valid org member scopes. |
+| `GET`/`POST` | `/api/v1/orgs`                                | List caller's organisations (`include_inactive`) / create an organisation (`org:*` for creator). |
+| `GET`/`PATCH`/`DELETE` | `/api/v1/orgs/{org_id}`            | Read (`org:read`), update (`org:write`), or delete (`org:*`; purges tenant data + cache). |
+| `GET`/`POST` | `/api/v1/orgs/{org_id}/members`               | List members (`members:read`) / add or invite a member (`members:write`; cannot grant scopes you lack). |
+| `PATCH`/`DELETE` | `/api/v1/orgs/{org_id}/members/{member_id}` | Update status/scopes or remove a member (`members:write`; last active admin is protected). |
+| `POST`   | `/api/v1/orgs/{org_id}/members/{member_id}/accept` | Accept the caller's own invited membership. |
+| `POST`   | `/api/v1/orgs/{org_id}/accept`                    | Accept the caller's own pending invitation for the org (no member id required). |
+
 ### BYOK provider credentials (Supabase auth)
 
-These routes act on the caller's own tenant, not through `X-Admin-Key`.
+These routes act on the caller's own tenant (or the org selected through
+`X-Organization-ID`), not through `X-Admin-Key`.
 
 | Method   | Path                                     | Notes                                                      |
 | -------- | ---------------------------------------- | ---------------------------------------------------------- |
@@ -290,7 +315,8 @@ These routes act on the caller's own tenant, not through `X-Admin-Key`.
 ### User keys and session (Supabase auth)
 
 Present only when Supabase auth is configured; these act on the caller's own
-tenant, not through `X-Admin-Key`.
+tenant (or the org selected through `X-Organization-ID`), not through
+`X-Admin-Key`.
 
 | Method       | Path                                    | Notes                                      |
 | ------------ | --------------------------------------- | ------------------------------------------ |

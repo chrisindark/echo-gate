@@ -5,6 +5,7 @@ import { useAuth } from '@/context/auth-context';
 import { Button, Card, Heading, Text } from '@radix-ui/themes';
 import {
   AlertCircle,
+  Building2,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -49,6 +50,8 @@ function SignUpFormContent() {
   } = useAuth();
 
   const nameId = useId();
+  const orgNameId = useId();
+  const orgHelpId = useId();
   const emailId = useId();
   const passwordId = useId();
   const passwordHelpId = useId();
@@ -56,6 +59,7 @@ function SignUpFormContent() {
   const errorId = useId();
 
   const [fullName, setFullName] = useState('');
+  const [organizationName, setOrganizationName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -155,6 +159,9 @@ function SignUpFormContent() {
               </span>
               . Click the link in your email to activate your Echo Gate tenant
               and generate API keys.
+              {organizationName.trim()
+                ? ` Once verified, organization "${organizationName.trim()}" will be provisioned automatically.`
+                : ''}
             </Text>
           </div>
 
@@ -227,14 +234,20 @@ function SignUpFormContent() {
     setIsSubmitting(true);
 
     try {
+      const trimmedOrg = organizationName.trim();
       const { error: signUpError, needsEmailConfirmation } =
-        await signUpWithEmail(email.trim(), password, fullName);
+        await signUpWithEmail(
+          email.trim(),
+          password,
+          fullName,
+          trimmedOrg || undefined
+        );
       if (signUpError) {
         setError(signUpError.message || 'Failed to create account.');
       } else if (needsEmailConfirmation) {
         setPendingConfirmationEmail(email.trim());
       } else {
-        router.push(nextPath);
+        router.push(trimmedOrg && nextPath === '/settings' ? '/orgs' : nextPath);
       }
     } catch (err: unknown) {
       setError(
@@ -249,7 +262,14 @@ function SignUpFormContent() {
     setError(null);
     setOauthLoading(provider);
     try {
-      const { error: oauthError } = await signInWithOAuth(provider, nextPath);
+      const trimmedOrg = organizationName.trim();
+      const targetNext =
+        trimmedOrg && nextPath === '/settings' ? '/orgs' : nextPath;
+      const { error: oauthError } = await signInWithOAuth(
+        provider,
+        targetNext,
+        trimmedOrg || undefined
+      );
       if (oauthError) {
         setError(oauthError.message);
       }
@@ -445,6 +465,33 @@ function SignUpFormContent() {
                 At least 8 characters. Your browser password manager can suggest
                 and save one for you.
               </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor={orgNameId}
+                className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"
+              >
+                <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Organization name (optional)</span>
+              </label>
+              <p id={orgHelpId} className="text-xs text-muted-foreground">
+                Create a shared team workspace alongside your personal tenant,
+                or leave blank to skip.
+              </p>
+              <input
+                id={orgNameId}
+                name="organization"
+                type="text"
+                maxLength={120}
+                value={organizationName}
+                onChange={(e) => setOrganizationName(e.target.value)}
+                placeholder="Acme AI"
+                autoComplete="organization"
+                enterKeyHint="done"
+                aria-describedby={orgHelpId}
+                className="w-full min-h-12 rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-base text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+              />
             </div>
 
             <button

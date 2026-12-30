@@ -67,8 +67,22 @@ export function formatProviderLabel(provider: string): string {
 
 export function buildAuthHeaders(
   apiKey?: string | null,
-  accessToken?: string | null
+  accessToken?: string | null,
+  organizationId?: number | string | null
 ): Record<string, string> {
+  const orgId =
+    organizationId !== null && organizationId !== undefined
+      ? String(organizationId).trim()
+      : '';
+  // When signed in and scoped to an organization, authenticate via the user's
+  // JWT + X-Organization-ID so a saved personal X-API-Key never overrides org
+  // identity or bypasses org membership scopes on the backend.
+  if (accessToken && orgId) {
+    return {
+      Authorization: `Bearer ${accessToken}`,
+      'X-Organization-ID': orgId,
+    };
+  }
   const headers: Record<string, string> = {};
   if (apiKey) {
     headers['X-API-Key'] = apiKey;
@@ -81,9 +95,14 @@ export function buildAuthHeaders(
 export async function fetchModelCatalog(options?: {
   apiKey?: string | null;
   accessToken?: string | null;
+  organizationId?: number | string | null;
   signal?: AbortSignal;
 }): Promise<ModelCatalog> {
-  const headers = buildAuthHeaders(options?.apiKey, options?.accessToken);
+  const headers = buildAuthHeaders(
+    options?.apiKey,
+    options?.accessToken,
+    options?.organizationId
+  );
   const res = await fetch(`${API_ROOT}/api/v1/models`, {
     headers,
     signal: options?.signal,
@@ -137,7 +156,11 @@ export async function fetchModelCatalog(options?: {
 
 export function useModelCatalog() {
   const { apiKey } = useApiKey();
-  const { accessToken, isLoading: authLoading } = useAuth();
+  const {
+    accessToken,
+    activeOrganizationId,
+    isLoading: authLoading,
+  } = useAuth();
 
   const [catalog, setCatalog] = useState<ModelCatalog>({
     providers: [],
@@ -165,6 +188,7 @@ export function useModelCatalog() {
         const next = await fetchModelCatalog({
           apiKey,
           accessToken,
+          organizationId: activeOrganizationId,
           signal: controller.signal,
         });
         if (!ignore) {
@@ -190,7 +214,7 @@ export function useModelCatalog() {
       ignore = true;
       controller.abort();
     };
-  }, [apiKey, accessToken, authLoading, reloadTick]);
+  }, [apiKey, accessToken, activeOrganizationId, authLoading, reloadTick]);
 
   return {
     providers: catalog.providers,

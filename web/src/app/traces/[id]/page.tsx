@@ -2,8 +2,10 @@
 
 import { TraceDetailView, TraceLog } from '@/components/trace-detail-view';
 import { useApiKey } from '@/context/api-key-context';
-import { cn } from '@/lib/utils';
+import { useAuth } from '@/context/auth-context';
 import { API_ROOT } from '@/lib/api';
+import { buildAuthHeaders } from '@/lib/providers';
+import { cn } from '@/lib/utils';
 import { Card, Heading, Text } from '@radix-ui/themes';
 import { Activity, ArrowLeft, Clock, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
@@ -12,6 +14,11 @@ import { Suspense, useEffect, useState } from 'react';
 
 function TraceDetailContent() {
   const { apiKey } = useApiKey();
+  const {
+    accessToken,
+    activeOrganizationId,
+    isLoading: authLoading,
+  } = useAuth();
   const params = useParams();
   const id = params?.id as string;
 
@@ -22,12 +29,15 @@ function TraceDetailContent() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || authLoading) return;
     let ignore = false;
     const load = async () => {
       try {
-        const headers: Record<string, string> = {};
-        if (apiKey) headers['X-API-Key'] = apiKey;
+        const headers = buildAuthHeaders(
+          apiKey,
+          accessToken,
+          activeOrganizationId
+        );
 
         const res = await fetch(`${API_ROOT}/api/v1/gateway-requests/${id}`, {
           headers,
@@ -37,7 +47,9 @@ function TraceDetailContent() {
             throw new Error(`Trace with ID #${id} not found.`);
           }
           if (res.status === 401) {
-            throw new Error('Unauthorized (401): Valid API key required.');
+            throw new Error(
+              'Unauthorized (401): Sign in or configure a valid API key.'
+            );
           }
           throw new Error(`HTTP error! status: ${res.status}`);
         }
@@ -64,7 +76,7 @@ function TraceDetailContent() {
     return () => {
       ignore = true;
     };
-  }, [id, apiKey, refreshKey]);
+  }, [id, apiKey, accessToken, activeOrganizationId, authLoading, refreshKey]);
 
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 bg-background">
