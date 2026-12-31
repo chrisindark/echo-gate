@@ -19,7 +19,8 @@ cache, intent classification, reranking, judging, shadow cache, cache audit,
 Celery workers, the inference platform, the web UI, and the non-LLM admin APIs.
 
 No Qdrant, no Redis, no inference engine, no Celery, and no `web/` deployment is
-required.
+required. For a side-by-side Render + Railway free-tier walkthrough that also
+connects the Vercel `web/` frontend, see [`render-railway.md`](./render-railway.md).
 
 ---
 
