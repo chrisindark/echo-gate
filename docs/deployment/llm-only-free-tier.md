@@ -430,14 +430,21 @@ Use the plaintext key as `X-API-Key: <key>` or `Authorization: Bearer <key>`.
 
 ## 4. Render setup
 
+The root [`render.yaml`](../../render.yaml) Blueprint declares this single free
+Docker web service with non-secret defaults and `sync: false` placeholders for
+the secrets below. No Postgres, Redis, cron job, or worker is provisioned by
+the Blueprint.
+
 ### 4.1 Create the service
 
-1. **New → Web Service**, connect the repository.
+1. **New → Web Service**, connect the repository (or apply the root
+   `render.yaml` Blueprint).
 2. Runtime: **Docker**.
 3. Dockerfile path: `./Dockerfile`.
 4. Plan: **Free**.
 5. Health check path: `/live` (does not touch the database).
-6. Do **not** add a disk, a cron job, a worker, or a Redis/Qdrant service.
+6. Branch: `staging`, with `autoDeploy: false` (promote manually).
+7. Do **not** add a disk, a cron job, a worker, or a Redis/Qdrant service.
 
 Render injects `PORT`; the Dockerfile change in §2.7 binds it.
 
@@ -538,6 +545,11 @@ Railway works with the same image and env. Differences:
   health check path to `/live`.
 - Keep the same `DATABASE_URL`/`DATABASE_URL_READ` (Supabase session pooler) and
   the same `ENABLED_SURFACES`.
+- The root [`railway.json`](../../railway.json) carries the Dockerfile builder,
+  `/live` health check, and restart policy. Railway has deprecated Config as
+  Code (`railway.json`/`railway.toml`) in favor of its IaC/dashboard settings,
+  so treat that file as a compatibility/reference artifact and mirror the build
+  and deploy settings in the Railway dashboard or Railway IaC configuration.
 
 Railway is a fallback, not the recommendation: the $1 credit is easy to exhaust
 and the sleep window is more aggressive.

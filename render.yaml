@@ -1,0 +1,96 @@
+# Render Blueprint for the LLM-only free-tier API profile.
+# See docs/deployment/llm-only-free-tier.md for the full deployment guide.
+#
+# This declares a single free Docker web service. No databases, Redis, cron
+# jobs, or workers are provisioned here; Postgres is Supabase and the cache,
+# inference platform, and workers are disabled by environment.
+
+services:
+  - type: web
+    name: echo-gate-api
+    runtime: docker
+    plan: free
+    branch: staging
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /live
+    # Deployments are promoted manually from the Render dashboard/API.
+    autoDeploy: false
+    envVars:
+      # --- runtime ---------------------------------------------------------
+      - key: PYTHON_ENV
+        value: production
+      - key: PROJECT_NAME
+        value: echo-gate
+
+      # --- minimal LLM-only profile ---------------------------------------
+      - key: CACHE_MODE
+        value: disabled
+      - key: ENABLED_SURFACES
+        value: health,models,chat,anthropic,api_keys
+      - key: ALLOW_ANONYMOUS
+        value: "false"
+      - key: SUPABASE_AUTH_ENABLED
+        value: "true"
+      - key: SUPABASE_JWT_AUDIENCE
+        value: authenticated
+      - key: SUPABASE_JWT_ALGORITHMS
+        value: ES256,RS256
+      - key: ANONYMOUS_ALLOWED_PROVIDERS
+        value: groq,openrouter
+      - key: USE_REDIS_EXACT_MATCHING
+        value: "false"
+      - key: USE_QDRANT_EXACT_MATCHING
+        value: "false"
+      - key: USE_QDRANT_SEMANTIC_MATCHING
+        value: "false"
+      - key: OTEL_ENABLED
+        value: "false"
+      - key: EVENTS_ENABLED
+        value: "false"
+      - key: TELEMETRY_ENABLED
+        value: "false"
+      - key: PROMPT_OPTIMIZATION_ENABLED
+        value: "false"
+      - key: CACHE_AUDIT_ENABLED
+        value: "false"
+
+      # --- Postgres pool (Supabase session pooler) ------------------------
+      - key: DB_POOL_SIZE
+        value: "2"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
+      - key: DB_POOL_TIMEOUT
+        value: "10"
+      - key: DB_POOL_RECYCLE
+        value: "300"
+      - key: DB_POOL_PRE_PING
+        value: "true"
+
+      # --- client behavior -------------------------------------------------
+      - key: LLM_PROVIDER_TIMEOUT_SECONDS
+        value: "15.0"
+      - key: HTTP_CLIENT_TIMEOUT_SECONDS
+        value: "120.0"
+      - key: LLM_MAX_RETRIES
+        value: "0"
+
+      # --- secrets and deployment-specific URLs (set in Render dashboard) --
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_READ
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: CLAUDE_API_KEY
+        sync: false
