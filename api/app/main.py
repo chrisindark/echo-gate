@@ -26,6 +26,7 @@ from app.core.middlewares import (
     UserMiddleware,
 )
 from app.core.responses import BaseAPIResponse
+from app.core.surface_dependencies import warn_missing_surface_dependencies
 from app.core.telemetry import init_telemetry
 
 try:
@@ -144,6 +145,9 @@ setup_logger()
 async def lifespan(app: FastAPI):
     config.load()
     validate_startup_env()
+    # Advisory only: warn when a mounted surface lacks its backing profile
+    # dependency. Never raises and never blocks startup.
+    warn_missing_surface_dependencies()
     reload_db_engine()
     init_telemetry()
     # Metrics are fail-open observability: initialization failures are logged
