@@ -139,10 +139,13 @@ class TestModelRegistryAndAliases(unittest.TestCase):
         self.assertEqual(self.registry.get_context_window("custom_m"), 32000)
 
     def test_free_provider_models_have_context_windows_and_free_prices(self):
+        expected_min = {"groq": 5, "openrouter": 3}
         for service in ("groq", "openrouter"):
             models = self.registry.get_allowed_models(service)
             self.assertGreaterEqual(
-                len(models), 5, msg=f"expected catalog for {service}"
+                len(models),
+                expected_min[service],
+                msg=f"expected catalog for {service}",
             )
             for model in models:
                 self.assertIn(

@@ -459,7 +459,7 @@ full-stack default. This complements — and does not replace — the cloud-tier
 
 #### P0 — make the free tier behave like a real gateway
 
-- [ ] **1. Cost on write, not in a worker** — compute cost inline in
+- [x] **1. Cost on write, not in a worker** — compute cost inline in
       `LlmRouterService._log_usage` from the pricing catalog when the usage row is
       written; keep `process_uncalculated_costs` as backfill/recalc for price
       changes. Today the write path stores `cost=0.0,
@@ -468,6 +468,13 @@ full-stack default. This complements — and does not replace — the cloud-tier
       (`llm_usage_controller.py:174`) fills it in, so with no worker spend stays
       `$0`. Acceptance: with no worker, `cost`/`cost_calculated` are correct on the
       write path and analytics spend is non-zero; the job still backfills.
+      **Implemented 2027-01-01:** `_log_usage` prices every row inline with
+      `calculate_cost` (including provider-native prompt-cache reads/writes and
+      `max(upstream_cached_tokens, upstream_cache_read_input_tokens)`) and persists
+      `cost_calculated=True` plus `extra_metadata.cost_known` for all rows
+      (priced, unpriced, BYOK, and failed calls, which store `cost=0.0`).
+      `process_uncalculated_costs` remains an idempotent backfill/recalc job;
+      covered by `api/app/modules/llm/tests/test_cost_on_write.py`.
 
 - [ ] **2. Postgres-backed quota counters (no-Redis path)** — atomic upsert into a
       quota-usage table so RPM/TPM/budget still enforce (and `402` works) when

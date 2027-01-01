@@ -61,7 +61,7 @@ from app.core.metrics import (
     record_cache_savings,
     record_provider_latency,
 )
-from app.core.pricing import calculate_cost
+from app.core.pricing import calculate_cost, get_model_price_info
 from app.core.prompt_identity import (
     PROMPT_MODEL_PREFIX,
     PROMPT_SEGMENT_SEPARATOR,
@@ -3193,6 +3193,39 @@ class LlmRouterService:
             elif not is_success:
                 finish_reason = "error"
 
+            # Compute cost on the write path so spend is correct even when no
+            # Celery worker runs; `process_uncalculated_costs` stays as a
+            # backfill/recalc job for price changes. Provider-native prompt-cache
+            # tokens are priced at the provider's discounted multipliers; the
+            # gateway cache columns above are semantic-cache accounting only and
+            # never feed pricing.
+            _, _, cost_known = get_model_price_info(service_name, effective_model)
+            if is_success:
+                total_cost = calculate_cost(
+                    service_name,
+                    effective_model,
+                    prompt_tokens,
+                    completion_tokens,
+                    cache_read_tokens=max(
+                        upstream_cached_tokens, upstream_cache_read_tokens
+                    ),
+                    cache_creation_tokens=upstream_cache_creation_tokens,
+                )
+            else:
+                total_cost = 0.0
+
+            extra_metadata: dict[str, Any] = {}
+            if byok_credential is not None:
+                extra_metadata.update(
+                    {
+                        "billed": False,
+                        "upstream": "tenant",
+                        "credential_id": byok_credential.credential_id,
+                        "key_suffix": byok_credential.key_suffix,
+                    }
+                )
+            extra_metadata["cost_known"] = bool(cost_known)
+
             # Attribution: correlation/request id, OpenTelemetry trace id, and
             # bounded caller-supplied tags (customer id, feature, env).
             _cid = correlation_id_ctx_var.get() or None
@@ -3220,23 +3253,14 @@ class LlmRouterService:
                 upstream_cached_tokens=upstream_cached_tokens,
                 upstream_cache_read_input_tokens=upstream_cache_read_tokens,
                 upstream_cache_creation_input_tokens=upstream_cache_creation_tokens,
-                cost=0.0,
-                cost_calculated=not is_success,
+                cost=total_cost,
+                cost_calculated=True,
                 latency_ms=latency_ms,
                 status_code=status_code,
                 is_success=is_success,
                 error_message=error_message,
                 finish_reason=finish_reason,
-                extra_metadata=(
-                    {
-                        "billed": False,
-                        "upstream": "tenant",
-                        "credential_id": byok_credential.credential_id,
-                        "key_suffix": byok_credential.key_suffix,
-                    }
-                    if byok_credential is not None
-                    else None
-                ),
+                extra_metadata=extra_metadata,
                 request_id=_cid,
                 trace_id=_trace_id,
                 metadata=request.metadata,
