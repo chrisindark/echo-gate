@@ -291,14 +291,14 @@ def test_effective_limits_pick_the_most_restrictive_match():
         )
 
         # Inactive rules must not constrain the result.
-        rpm, tpm = service.preview_effective_limits(
+        rpm, tpm, _max_concurrency = service.preview_effective_limits(
             admin, tenant_id=TENANT_A, provider="openai"
         )
         assert rpm == 20
         assert tpm is None
 
         # No match at all -> both limits None (caller shows gateway defaults).
-        rpm_none, tpm_none = service.preview_effective_limits(
+        rpm_none, tpm_none, _concurrency_none = service.preview_effective_limits(
             admin, tenant_id="itest_quota_tenant_missing"
         )
         assert rpm_none is None
