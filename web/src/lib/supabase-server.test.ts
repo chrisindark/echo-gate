@@ -48,17 +48,14 @@ describe('createSupabaseServerClient', () => {
     ['both are missing', {}],
     [
       'URL is missing',
-      { NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_123' },
+      { NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' },
     ],
-    [
-      'key is missing',
-      { NEXT_PUBLIC_SUPABASE_URL: 'https://xyz.supabase.co' },
-    ],
+    ['key is missing', { NEXT_PUBLIC_SUPABASE_URL: 'https://xyz.supabase.co' }],
     [
       'URL is empty',
       {
         NEXT_PUBLIC_SUPABASE_URL: '',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_123',
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
       },
     ],
     [
@@ -72,7 +69,7 @@ describe('createSupabaseServerClient', () => {
       'URL is whitespace-only',
       {
         NEXT_PUBLIC_SUPABASE_URL: '   ',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_123',
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
       },
     ],
     [
@@ -96,7 +93,7 @@ describe('createSupabaseServerClient', () => {
     const { supabaseServer } = await loadSupabaseServerModule(
       {
         NEXT_PUBLIC_SUPABASE_URL: '  https://xyz.supabase.co  ',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '  sb_publishable_123  ',
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '  sb_publishable_test  ',
       },
       { createServerClient }
     );
@@ -107,7 +104,7 @@ describe('createSupabaseServerClient', () => {
     expect(createServerClient).toHaveBeenCalledTimes(1);
     expect(createServerClient).toHaveBeenCalledWith(
       'https://xyz.supabase.co',
-      'sb_publishable_123',
+      'sb_publishable_test',
       expect.any(Object)
     );
   });
@@ -125,7 +122,7 @@ describe('createSupabaseServerClient', () => {
     const { supabaseServer } = await loadSupabaseServerModule(
       {
         NEXT_PUBLIC_SUPABASE_URL: 'https://xyz.supabase.co',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_123',
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
       },
       { createServerClient, cookieStore }
     );
@@ -182,7 +179,7 @@ describe('createSupabaseServerClient', () => {
     const { supabaseServer } = await loadSupabaseServerModule(
       {
         NEXT_PUBLIC_SUPABASE_URL: 'https://xyz.supabase.co',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_123',
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
       },
       { createServerClient, cookieStore }
     );
