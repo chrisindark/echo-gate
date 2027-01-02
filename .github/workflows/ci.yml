@@ -52,8 +52,11 @@ jobs:
           python-version: "3.11"
           cache: poetry
 
+      # `worker` is an optional extra (celery, billiard, fastembed), but the
+      # test suite imports app.worker.celery_app and */tasks.py at module scope,
+      # so collection fails without it. The Dockerfile installs the same extra.
       - name: Install dependencies
-        run: poetry install --with dev --no-interaction
+        run: poetry install --with dev --extras worker --no-interaction
 
       - name: Syntax / import check
         run: poetry run python -m compileall api/app
