@@ -110,7 +110,7 @@ def test_models_endpoint_filters_disallowed_providers_for_anonymous(monkeypatch)
     anon_ids = {entry["id"] for entry in anon_payload["data"]}
     assert "openai/gpt-oss-20b" in anon_ids
     assert "openai/gpt-oss-120b" in anon_ids
-    assert "google/gemma-4-31b-it:free" in anon_ids
+    assert "~recursive/flint-latest:free" in anon_ids
     assert "fast" in anon_ids
     assert "cheap" in anon_ids
     assert "quality" in anon_ids
@@ -236,7 +236,7 @@ def test_anonymous_chat_allows_groq_and_openrouter_and_blocks_quality_alias(
         "/api/v1/chat/completions",
         json={
             "service_name": "openrouter",
-            "model": "google/gemma-4-31b-it:free",
+            "model": "~recursive/flint-latest:free",
             "messages": [{"role": "user", "content": "hi"}],
         },
     )

@@ -19,14 +19,7 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 # Advisories with no patched release published upstream. Remove an entry once a
 # fix ships; the script reports stale entries so they do not linger.
-EXEMPT_ADVISORIES = {
-    "GHSA-fc5q-39xc-vjpf": (
-        "picomatch <= 4.0.7 ReDoS; upstream has published no patched version. "
-        "Reached only through the web build toolchain (eslint, glob, lint-staged, "
-        "shadcn). The shipped Next.js bundle never calls picomatch, and no "
-        "attacker-controlled glob pattern reaches it during a build."
-    )
-}
+EXEMPT_ADVISORIES = {}
 
 GATING_SEVERITIES = {"high", "critical"}
 
