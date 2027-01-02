@@ -485,12 +485,18 @@ full-stack default. This complements — and does not replace — the cloud-tier
       Acceptance: with Redis disabled, limits still return `429`/`402` at the
       configured windows and multi-process counters do not lose increments.
 
-- [ ] **3. Postgres-backed idempotency** — unique key on
+- [x] **3. Postgres-backed idempotency** — unique key on
       (tenant, key, request hash) so retries dedupe and return the stored response
       without Redis; keep Redis as the fast path. Today the store is Redis-only
       and fail-open (`idempotency.py:8`). Acceptance: same key + different body
       returns `409`; in-progress duplicate returns `409`; expired keys fall
       through; all of the above works with Redis disabled.
+      **Implemented 2027-01-02:** `idempotency_keys` table (unique
+      `owner_hash`+`key_hash`, migration `e9f0a1b2c3d4`) backs the same
+      `api/app/core/idempotency.py` API when Redis is absent; Redis stays the fast
+      path, expired rows are ignored on lookup and re-claimed atomically, and any
+      SQL error logs a warning and fails open. Covered by
+      `api/app/modules/idempotency/tests/`.
 
 - [ ] **4. "SaaS free" surface profile + verification** — enable
       `conversations,analytics,usage,quota,gateway,provider_credentials,
