@@ -1,12 +1,12 @@
 import asyncio
 import logging
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from app.core.constants import EchoGateHeaders
@@ -20,6 +20,66 @@ logger = logging.getLogger(__name__)
 
 #: Counter window used by the RPM/TPM Redis keys. Advertised in reset headers.
 QUOTA_WINDOW_SECONDS = 60
+
+_MISSING = object()
+
+# The Postgres fallback increments with one atomic statement so concurrent
+# requests sharing a bucket cannot lose increments via read-then-write. The
+# CASE clauses reset the counter when its 60-second window has expired.
+_PG_UPSERT_COUNTER_SQL = text(
+    """
+    INSERT INTO llm_quota_counters
+        (counter_key, window_start, expires_at, count, updated_at)
+    VALUES
+        (
+            :counter_key,
+            now(),
+            now() + (CAST(:window_seconds AS integer) * INTERVAL '1 second'),
+            :amount,
+            now()
+        )
+    ON CONFLICT (counter_key) DO UPDATE SET
+        count = CASE
+            WHEN llm_quota_counters.expires_at <= now() THEN :amount
+            ELSE llm_quota_counters.count + :amount
+        END,
+        window_start = CASE
+            WHEN llm_quota_counters.expires_at <= now() THEN now()
+            ELSE llm_quota_counters.window_start
+        END,
+        expires_at = CASE
+            WHEN llm_quota_counters.expires_at <= now()
+                THEN now() + (CAST(:window_seconds AS integer) * INTERVAL '1 second')
+            ELSE llm_quota_counters.expires_at
+        END,
+        updated_at = now()
+    RETURNING
+        count,
+        GREATEST(
+            1,
+            LEAST(
+                CAST(:window_seconds AS integer),
+                CEIL(EXTRACT(EPOCH FROM (expires_at - now())))::int
+            )
+        ) AS reset_seconds
+    """
+)
+
+_PG_READ_COUNTER_SQL = text(
+    """
+    SELECT
+        count,
+        GREATEST(
+            1,
+            LEAST(
+                CAST(:window_seconds AS integer),
+                CEIL(EXTRACT(EPOCH FROM (expires_at - now())))::int
+            )
+        ) AS reset_seconds
+    FROM llm_quota_counters
+    WHERE counter_key = :counter_key AND expires_at > now()
+    """
+)
 
 
 @dataclass(frozen=True)
@@ -107,6 +167,72 @@ class LlmQuotaService:
         else:
             with SessionLocal() as s:
                 yield s
+
+    def _redis_client_disabled(self) -> bool:
+        """True when Redis is explicitly disabled (no client configured)."""
+        if self.redis_service is None:
+            return True
+        client = getattr(self.redis_service, "redis", _MISSING)
+        return client is None
+
+    @staticmethod
+    def _parse_counter_row(row: object) -> tuple[int, int]:
+        if not isinstance(row, Mapping):
+            raise RuntimeError("Unexpected Postgres quota counter row")
+        count = row["count"]
+        reset_seconds = row["reset_seconds"]
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise RuntimeError(f"Invalid Postgres quota counter count: {count!r}")
+        if isinstance(reset_seconds, bool) or not isinstance(reset_seconds, int):
+            raise RuntimeError(
+                f"Invalid Postgres quota counter reset: {reset_seconds!r}"
+            )
+        return count, max(1, min(QUOTA_WINDOW_SECONDS, reset_seconds))
+
+    def _pg_increment_counter(
+        self, session: Session, counter_key: str, amount: int
+    ) -> tuple[int, int]:
+        result = session.execute(
+            _PG_UPSERT_COUNTER_SQL,
+            {
+                "counter_key": counter_key,
+                "amount": amount,
+                "window_seconds": QUOTA_WINDOW_SECONDS,
+            },
+        )
+        row = result.mappings().first()
+        return self._parse_counter_row(row)
+
+    def _pg_read_counter(self, session: Session, counter_key: str) -> tuple[int, int]:
+        result = session.execute(
+            _PG_READ_COUNTER_SQL,
+            {
+                "counter_key": counter_key,
+                "window_seconds": QUOTA_WINDOW_SECONDS,
+            },
+        )
+        row = result.mappings().first()
+        if row is None:
+            return 0, QUOTA_WINDOW_SECONDS
+        return self._parse_counter_row(row)
+
+    def _pg_check_quota(self, rpm_key: str, tpm_key: str) -> tuple[int, int, int, int]:
+        with self._get_session() as session:
+            rpm, reset_rpm = self._pg_increment_counter(session, rpm_key, 1)
+            tpm, reset_tpm = self._pg_read_counter(session, tpm_key)
+            session.commit()
+        return rpm, tpm, reset_rpm, reset_tpm
+
+    def _pg_read_quota(self, rpm_key: str, tpm_key: str) -> tuple[int, int, int, int]:
+        with self._get_session() as session:
+            rpm, reset_rpm = self._pg_read_counter(session, rpm_key)
+            tpm, reset_tpm = self._pg_read_counter(session, tpm_key)
+        return rpm, tpm, reset_rpm, reset_tpm
+
+    def _pg_record_tokens(self, tpm_key: str, total_tokens: int) -> None:
+        with self._get_session() as session:
+            self._pg_increment_counter(session, tpm_key, int(total_tokens))
+            session.commit()
 
     def _query_applicable_limits(
         self,
@@ -228,35 +354,61 @@ class LlmQuotaService:
         rpm_key = f"rpm:{redis_suffix}"
         tpm_key = f"tpm:{redis_suffix}"
 
-        try:
-            budget, rpm, tpm = await asyncio.gather(
-                self.redis_service.get(f"budget:{api_key}"),
-                self.redis_service.incr_with_ttl(rpm_key, QUOTA_WINDOW_SECONDS),
-                self.redis_service.get(tpm_key),
+        budget: object = None
+        rpm: object = 0
+        tpm: object = 0
+        redis_unavailable = self._redis_client_disabled()
+
+        if not redis_unavailable:
+            try:
+                budget, rpm, tpm = await asyncio.gather(
+                    self.redis_service.get(f"budget:{api_key}"),
+                    self.redis_service.incr_with_ttl(rpm_key, QUOTA_WINDOW_SECONDS),
+                    self.redis_service.get(tpm_key),
+                )
+            except Exception as e:
+                logger.error(f"Error in check_quota asyncio.gather: {e}")
+                budget, rpm, tpm = None, None, None
+                redis_unavailable = True
+            else:
+                if rpm is None:
+                    # RedisService returns None when Redis is disabled or the
+                    # increment failed; a healthy INCR always returns a number.
+                    redis_unavailable = True
+
+        reset_rpm_seconds = QUOTA_WINDOW_SECONDS
+        reset_tpm_seconds = QUOTA_WINDOW_SECONDS
+        used_tpm = 0
+
+        if redis_unavailable:
+            try:
+                (
+                    rpm,
+                    used_tpm,
+                    reset_rpm_seconds,
+                    reset_tpm_seconds,
+                ) = await asyncio.to_thread(self._pg_check_quota, rpm_key, tpm_key)
+            except Exception as e:
+                logger.error(
+                    f"Postgres quota fallback failed in check_quota (failing open): {e}"
+                )
+                rpm, used_tpm = 0, 0
+        else:
+            if tpm is None:
+                tpm = 0
+
+            # The window resets when the Redis keys expire. Read the live TTLs
+            # after the increment so the advertised reset matches what Redis
+            # enforces; a failure here only costs precision, never the request.
+            reset_rpm_seconds, reset_tpm_seconds = await self._read_window_resets(
+                rpm_key, tpm_key
             )
-        except Exception as e:
-            logger.error(f"Error in check_quota asyncio.gather: {e}")
-            # gracefully degrade: infinite budget, RPM and TPM if redis is down
-            budget, rpm, tpm = None, 0, "0"
 
-        if rpm is None:
-            rpm = 0
-
-        if tpm is None:
-            tpm = 0
-
-        # The window resets when the Redis keys expire. Read the live TTLs after
-        # the increment so the advertised reset matches what Redis enforces; a
-        # failure here only costs precision, never the request.
-        reset_rpm_seconds, reset_tpm_seconds = await self._read_window_resets(
-            rpm_key, tpm_key
-        )
-
-        try:
-            used_tpm = int(float(tpm))
-        except (TypeError, ValueError):
-            logger.error(f"Error in check_quota TPM and MAX_TPM: {tpm} | {max_tpm}")
-            used_tpm = 0
+            try:
+                used_tpm = int(float(tpm))
+            except (TypeError, ValueError):
+                logger.error(f"Error in check_quota TPM and MAX_TPM: {tpm} | {max_tpm}")
+                used_tpm = 0
 
         quota = QuotaStatus(
             limit_requests=int(max_rpm),
@@ -377,20 +529,53 @@ class LlmQuotaService:
         available = True
         used_rpm = 0
         used_tpm = 0
-        try:
-            raw_rpm, raw_tpm = await asyncio.gather(
-                self.redis_service.get(rpm_key),
-                self.redis_service.get(tpm_key),
-            )
-            used_rpm = max(0, int(float(raw_rpm or 0)))
-            used_tpm = max(0, int(float(raw_tpm or 0)))
-        except Exception as e:
-            logger.error(f"Error in peek_quota reading counters: {e}")
-            available = False
+        reset_rpm_seconds = QUOTA_WINDOW_SECONDS
+        reset_tpm_seconds = QUOTA_WINDOW_SECONDS
+        redis_unavailable = self._redis_client_disabled()
 
-        reset_rpm_seconds, reset_tpm_seconds = await self._read_window_resets(
-            rpm_key, tpm_key
-        )
+        if not redis_unavailable:
+            try:
+                raw_rpm, raw_tpm = await asyncio.gather(
+                    self.redis_service.get(rpm_key),
+                    self.redis_service.get(tpm_key),
+                )
+                raw_rpm_ttl, raw_tpm_ttl = await self._read_raw_window_resets(
+                    rpm_key, tpm_key
+                )
+                if (
+                    raw_rpm is None
+                    and raw_tpm is None
+                    and raw_rpm_ttl is None
+                    and raw_tpm_ttl is None
+                ):
+                    # Every read came back empty with no TTL: a disabled or
+                    # silently failing client, not an empty quota window.
+                    redis_unavailable = True
+                else:
+                    used_rpm = max(0, int(float(raw_rpm or 0)))
+                    used_tpm = max(0, int(float(raw_tpm or 0)))
+                    reset_rpm_seconds = self._clamp_window_reset(raw_rpm_ttl)
+                    reset_tpm_seconds = self._clamp_window_reset(raw_tpm_ttl)
+            except Exception as e:
+                logger.error(f"Error in peek_quota reading counters: {e}")
+                redis_unavailable = True
+
+        if redis_unavailable:
+            try:
+                (
+                    used_rpm,
+                    used_tpm,
+                    reset_rpm_seconds,
+                    reset_tpm_seconds,
+                ) = await asyncio.to_thread(self._pg_read_quota, rpm_key, tpm_key)
+            except Exception as e:
+                logger.error(f"Postgres quota fallback failed in peek_quota: {e}")
+                used_rpm = 0
+                used_tpm = 0
+                reset_rpm_seconds = QUOTA_WINDOW_SECONDS
+                reset_tpm_seconds = QUOTA_WINDOW_SECONDS
+                available = False
+
         status = QuotaStatus(
             limit_requests=int(max_rpm),
             remaining_requests=max(0, int(max_rpm) - used_rpm),
@@ -403,29 +588,38 @@ class LlmQuotaService:
             status=status, uses_defaults=uses_defaults, available=available
         )
 
-    async def _read_window_resets(self, rpm_key: str, tpm_key: str) -> tuple[int, int]:
-        """Seconds until the RPM/TPM windows reset, defaulting to a full window."""
+    async def _read_raw_window_resets(
+        self, rpm_key: str, tpm_key: str
+    ) -> tuple[object, object]:
         ttl_fn = getattr(self.redis_service, "remaining_ttl", None)
         if ttl_fn is None:
-            return QUOTA_WINDOW_SECONDS, QUOTA_WINDOW_SECONDS
+            return None, None
         try:
             rpm_ttl, tpm_ttl = await asyncio.gather(ttl_fn(rpm_key), ttl_fn(tpm_key))
         except Exception as e:
             logger.error(f"Error reading quota window TTLs: {e}")
-            return QUOTA_WINDOW_SECONDS, QUOTA_WINDOW_SECONDS
+            return None, None
+        return rpm_ttl, tpm_ttl
 
-        def _clamp(value: object) -> int:
-            # Redis returns -2 for a missing key and -1 for a key without a TTL;
-            # both mean "the window is not counting down", i.e. a full window.
-            try:
-                seconds = int(value)  # type: ignore[arg-type]
-            except (TypeError, ValueError):
-                return QUOTA_WINDOW_SECONDS
-            if seconds < 0:
-                return QUOTA_WINDOW_SECONDS
-            return min(seconds, QUOTA_WINDOW_SECONDS)
+    @staticmethod
+    def _clamp_window_reset(value: object) -> int:
+        # Redis returns -2 for a missing key and -1 for a key without a TTL;
+        # both mean "the window is not counting down", i.e. a full window.
+        try:
+            seconds = int(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return QUOTA_WINDOW_SECONDS
+        if seconds < 0:
+            return QUOTA_WINDOW_SECONDS
+        return min(seconds, QUOTA_WINDOW_SECONDS)
 
-        return _clamp(rpm_ttl), _clamp(tpm_ttl)
+    async def _read_window_resets(self, rpm_key: str, tpm_key: str) -> tuple[int, int]:
+        """Seconds until the RPM/TPM windows reset, defaulting to a full window."""
+        rpm_ttl, tpm_ttl = await self._read_raw_window_resets(rpm_key, tpm_key)
+        return (
+            self._clamp_window_reset(rpm_ttl),
+            self._clamp_window_reset(tpm_ttl),
+        )
 
     async def record_tokens(
         self,
@@ -440,6 +634,23 @@ class LlmQuotaService:
         )
         tpm_key = f"tpm:{redis_suffix}"
 
-        # INCRBY + EXPIRE (NX) are pipelined so the key can never be left with no
-        # TTL, which would otherwise let the token window grow unbounded forever.
-        await self.redis_service.incrby_with_ttl(tpm_key, total_tokens, 60)
+        recorded = False
+        if not self._redis_client_disabled():
+            # INCRBY + EXPIRE (NX) are pipelined so the key can never be left
+            # with no TTL, which would otherwise let the token window grow
+            # unbounded forever.
+            try:
+                recorded = (
+                    await self.redis_service.incrby_with_ttl(
+                        tpm_key, total_tokens, QUOTA_WINDOW_SECONDS
+                    )
+                    is not None
+                )
+            except Exception as e:
+                logger.error(f"Error in record_tokens Redis increment: {e}")
+
+        if not recorded:
+            try:
+                await asyncio.to_thread(self._pg_record_tokens, tpm_key, total_tokens)
+            except Exception as e:
+                logger.error(f"Postgres quota fallback failed in record_tokens: {e}")

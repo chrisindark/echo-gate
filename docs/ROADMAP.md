@@ -59,6 +59,7 @@ the whole document.
 | 8 — Data plane & commercial surface | ✅ implemented — 8.1 through 8.6 landed (2026-12-24)                                         | [Phase 8](#phase-8--data-plane--commercial-surface)                                 |
 | 9 — Cache backend portability       | ✅ dense + hybrid FTS/RRF parity landed (2026-12-24)                                       | [Phase 9](#phase-9--cache-backend-portability-pgvector-dense--hybrid)                 |
 | — Multi-region cache federation     | ⏸ design only, not scheduled (no phase; see Cross-cutting)                                   | [Cross-cutting](#cross-cutting-independent-of-phase)                                |
+| — OSS free-tier / single-instance   | ⬜ open (P0–P2, see backlog below)                                                            | [OSS free-tier backlog](#oss-free-tier--single-instance-hardening)                 |
 
 **Rules:**
 
@@ -428,6 +429,131 @@ Work that benefits every phase and can be tackled alongside any milestone.
       `conversation/tests/test_conversation_cache_hit.py`; concurrent quota
       enforcement: `llm_quota/tests/test_llm_quota_concurrency.py`; analytics
       aggregation: `analytics/tests/test_analytics_aggregation.py`.
+
+### OSS free-tier / single-instance hardening
+
+Open **OSS** work that makes the existing free/single-instance profile
+(Render/Railway web service with no Redis, Qdrant, inference platform, or Celery
+worker; Supabase Postgres; `web/` on Vercel) behave like a full gateway. This is
+not cloud-tier work (no billing, portal, or Stripe) and needs no new infrastructure.
+Pick the items in order; later items assume earlier ones. Each lands as a changeset
+and passes the baseline quality gate
+(`poetry run python -m compileall api/app && poetry run pytest tests/contract/test_openapi_snapshot.py && poetry run pytest tests/`).
+The no-Redis / no-worker paths need their own tests, because they differ from the
+full-stack default. This complements — and does not replace — the cloud-tier
+[Phase 4 remainder](#phase-4-remainder--cloud-tier-follow-ups-outside-the-oss-repo).
+
+| # | Item | Priority | Depends on | Why it matters on the free tier |
+| - | ---- | -------- | ---------- | ------------------------------- |
+| 1 | Cost on write (not in worker) | P0 | — | Spend/analytics read $0 without a worker |
+| 2 | Postgres quota counters (no-Redis path) | P0 | — | No rate limits, budgets, or 402 without Redis |
+| 3 | Postgres idempotency | P0 | — | Retries can double-bill without Redis |
+| 4 | "SaaS free" surface profile + verification | P0 | — | Web pages 404 on the free profile |
+| 5 | Usage/spend export (CSV/JSON) | P1 | 1 | Billing reconciliation without a worker |
+| 6 | Cost in the response (metadata + header) | P1 | 1 | Clients see spend, not just tokens |
+| 7 | Per-key fallback model chains | P1 | — | Reliability beyond global alias routing |
+| 8 | Customer-facing usage summary | P1 | 1 | Fold into pending changeset #5; don't duplicate |
+| 9 | Tenant-visible request log (scoped) | P1 | — | Debuggability without prompt bodies by default |
+| 10 | Scheduled jobs via external cron | P2 | 2, 4 | Retention/backfill/cleanup need a runner |
+| 11 | Free-tier keepalive + cold-start notes | P2 | — | Supabase pause / Render spin-down (mostly docs) |
+
+#### P0 — make the free tier behave like a real gateway
+
+- [x] **1. Cost on write, not in a worker** — compute cost inline in
+      `LlmRouterService._log_usage` from the pricing catalog when the usage row is
+      written; keep `process_uncalculated_costs` as backfill/recalc for price
+      changes. Today the write path stores `cost=0.0,
+      cost_calculated=not is_success` (`llm_router_service.py:3223`) and only the
+      Celery beat job or the manual `POST /api/v1/llm-usage/calculate-costs`
+      (`llm_usage_controller.py:174`) fills it in, so with no worker spend stays
+      `$0`. Acceptance: with no worker, `cost`/`cost_calculated` are correct on the
+      write path and analytics spend is non-zero; the job still backfills.
+      **Implemented 2027-01-01:** `_log_usage` prices every row inline with
+      `calculate_cost` (including provider-native prompt-cache reads/writes and
+      `max(upstream_cached_tokens, upstream_cache_read_input_tokens)`) and persists
+      `cost_calculated=True` plus `extra_metadata.cost_known` for all rows
+      (priced, unpriced, BYOK, and failed calls, which store `cost=0.0`).
+      `process_uncalculated_costs` remains an idempotent backfill/recalc job;
+      covered by `api/app/modules/llm/tests/test_cost_on_write.py`.
+
+- [ ] **2. Postgres-backed quota counters (no-Redis path)** — atomic upsert into a
+      quota-usage table so RPM/TPM/budget still enforce (and `402` works) when
+      Redis is absent; keep Redis as the fast path when present. Today
+      `check_quota` reads/increments Redis and degrades to "infinite budget, RPM
+      and TPM" when it is down (`llm_quota_service.py:228-239`). This is the main
+      design decision: use a single atomic statement and verify concurrency/perf.
+      Acceptance: with Redis disabled, limits still return `429`/`402` at the
+      configured windows and multi-process counters do not lose increments.
+
+- [x] **3. Postgres-backed idempotency** — unique key on
+      (tenant, key, request hash) so retries dedupe and return the stored response
+      without Redis; keep Redis as the fast path. Today the store is Redis-only
+      and fail-open (`idempotency.py:8`). Acceptance: same key + different body
+      returns `409`; in-progress duplicate returns `409`; expired keys fall
+      through; all of the above works with Redis disabled.
+      **Implemented 2027-01-02:** `idempotency_keys` table (unique
+      `owner_hash`+`key_hash`, migration `e9f0a1b2c3d4`) backs the same
+      `api/app/core/idempotency.py` API when Redis is absent; Redis stays the fast
+      path, expired rows are ignored on lookup and re-claimed atomically, and any
+      SQL error logs a warning and fails open. Covered by
+      `api/app/modules/idempotency/tests/`.
+
+- [ ] **4. "SaaS free" surface profile + verification** — enable
+      `conversations,analytics,usage,quota,gateway,provider_credentials,
+      tenant_policies` (and decide on `admin`) for the free profile, then verify
+      each mounts and works without Redis/Qdrant/Celery at import and startup;
+      make optional calls (e.g. `GET /api/v1/shadow-cache/summary`, which the
+      analytics page calls at `web/src/app/analytics/page.tsx:352`) degrade instead
+      of 404/500; add a startup check that warns when a mounted surface lacks its
+      dependency. The free profile currently mounts only
+      `health,models,chat,anthropic,api_keys` (`render.yaml:29`), so pages like
+      `/conversations`, `/analytics`, `/traces`, `/quota`, and provider-credentials
+      settings 404. Acceptance: those web pages load against the free profile, and
+      a documented env/profile matrix shows what is on vs off.
+
+#### P1 — high-value OSS features that fit the free tier
+
+- [ ] **5. Usage/spend export (CSV/JSON)** per key/org/time range for billing
+      reconciliation. DB-only, no new infra. Acceptance: filtered export matches
+      the analytics totals for the same range.
+
+- [ ] **6. Cost in the response** — include per-request `cost` / `cost_known` in
+      the usage object and a response header. Depends on #1. Acceptance: cost
+      matches the pricing catalog and the stored usage row.
+
+- [ ] **7. Per-key fallback model chains** — try model A, on failure/429 fall
+      through to B, beyond global alias routing. Acceptance: fallback triggers on
+      the documented failure set and does not bypass quota or audit.
+
+- [ ] **8. Customer-facing usage summary** — this overlaps the existing pending
+      changeset `20261224-135750-add-per-tenant-usage-summary-api-an.md`
+      (per-tenant usage summary API + admin key console view). Fold this item
+      into that changeset rather than opening a duplicate; extend it with the
+      export from #5 if desired.
+
+- [ ] **9. Tenant-visible request log** — filtered list, no prompt bodies by
+      default, honoring zero-retention; scope tightly because it is
+      privacy-sensitive. Note `gateway_requests` stores `query_text`/`response_text`
+      (`gateway_requests_model.py:21-22`), so decide the default redaction
+      explicitly. Acceptance: RLS-scoped to the caller's tenant, and bodies
+      excluded unless explicitly permitted.
+
+#### P2 — operational (mostly deployment/docs)
+
+- [ ] **10. Scheduled jobs via external cron** — no worker/cron on Render free, so
+      run the retention sweep, cost backfill, and orphan cleanup via an external
+      scheduler (Vercel Cron / GitHub Actions) hitting the existing admin endpoints
+      (`POST /api/v1/admin/retention/sweep`,
+      `POST /api/v1/llm-usage/calculate-costs`, the orphaned-org-cache cleanup
+      task); make them idempotent and single-runner (advisory lock) so overlap is
+      safe; document the cron. Depends on #2/#4 for the surfaces/endpoints
+      involved.
+
+- [ ] **11. Free-tier keepalive + cold-start notes** — a daily `/ready` ping
+      prevents Supabase pausing (already documented in
+      `docs/deployment/render-railway.md`) and expect 30–60 s Render free cold
+      starts; add a static/edge ping or page if latency matters. Mostly
+      docs/deployment, no gateway code.
 
 ## Model selection: laptop defaults vs cloud release
 

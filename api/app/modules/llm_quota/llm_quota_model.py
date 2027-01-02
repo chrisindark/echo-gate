@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, String
 
 from app.core.database import Base
 
@@ -28,3 +28,24 @@ class LlmQuotaRule(Base):
     max_concurrency = Column(Integer, nullable=True)  # Max in-flight requests
 
     is_active = Column(Boolean, default=True)
+
+
+class LlmQuotaCounter(Base):
+    """Postgres-backed counter used when Redis is unavailable.
+
+    One row per ``counter_key`` (the same ``rpm:``/``tpm:`` key shape Redis
+    uses). ``expires_at`` is the end of the fixed 60-second window; the atomic
+    upsert resets ``count`` once the window has expired.
+    """
+
+    __tablename__ = "llm_quota_counters"
+
+    counter_key = Column(String(512), primary_key=True)
+    window_start = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    count = Column(BigInteger, nullable=False, default=0)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )

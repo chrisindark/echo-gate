@@ -1,11 +1,15 @@
-"""Redis-backed idempotency for completion endpoints (Phase 7.6).
+"""Idempotency for completion endpoints (Phase 7.6).
 
 Stores the first successful JSON response for an owner + idempotency key +
 request hash. Replays the stored body on retries; rejects same key with a
 different body. Streaming is rejected up front (bounded replay is a follow-up).
 
-Fail-open: when Redis is unavailable, requests proceed normally (no
-idempotency guarantee).
+Redis is the fast path. When Redis is absent and a session factory is
+configured, the same store is backed by the Postgres ``idempotency_keys`` table
+so retries still dedupe on the free/single-instance profile (no Redis).
+
+Fail-open: when neither store is available (or the Postgres call raises),
+requests proceed normally (no idempotency guarantee).
 """
 
 from __future__ import annotations
@@ -14,10 +18,14 @@ import asyncio
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException, Request, status
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse
 
 from app.core.config import config
@@ -93,6 +101,234 @@ def _redis_key(owner: str, idempotency_key: str) -> str:
     return f"idempotency:{owner_digest}:{digest}"
 
 
+def _owner_hash(owner: str) -> str:
+    return hashlib.sha256(owner.encode("utf-8")).hexdigest()
+
+
+def _key_hash(idempotency_key: str) -> str:
+    return hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+
+
+# Postgres fallback statements. ``expires_at > now()`` ignores expired rows on
+# lookup; the claim upsert atomically re-claims an expired row in one statement
+# while leaving a live row untouched (``WHERE`` false -> no RETURNING row).
+_PG_PEEK_SQL = text(
+    """
+    SELECT state, request_hash, status_code, body
+    FROM idempotency_keys
+    WHERE owner_hash = :owner_hash
+      AND key_hash = :key_hash
+      AND expires_at > now()
+    """
+)
+
+_PG_CLAIM_SQL = text(
+    """
+    INSERT INTO idempotency_keys
+        (owner_hash, key_hash, request_hash, state, status_code, body,
+         created_at, updated_at, expires_at)
+    VALUES
+        (
+            :owner_hash,
+            :key_hash,
+            :request_hash,
+            'in_progress',
+            NULL,
+            NULL,
+            now(),
+            now(),
+            now() + (CAST(:ttl_seconds AS integer) * INTERVAL '1 second')
+        )
+    ON CONFLICT (owner_hash, key_hash) DO UPDATE SET
+        request_hash = EXCLUDED.request_hash,
+        state = 'in_progress',
+        status_code = NULL,
+        body = NULL,
+        created_at = now(),
+        updated_at = now(),
+        expires_at = EXCLUDED.expires_at
+    WHERE idempotency_keys.expires_at <= now()
+    RETURNING owner_hash
+    """
+)
+
+_PG_COMPLETE_SQL = text(
+    """
+    UPDATE idempotency_keys
+    SET state = 'completed',
+        request_hash = :request_hash,
+        status_code = :status_code,
+        body = CAST(:body AS json),
+        updated_at = now(),
+        expires_at = now() + (CAST(:ttl_seconds AS integer) * INTERVAL '1 second')
+    WHERE owner_hash = :owner_hash
+      AND key_hash = :key_hash
+    """
+)
+
+_PG_CLEAR_SQL = text(
+    """
+    DELETE FROM idempotency_keys
+    WHERE owner_hash = :owner_hash
+      AND key_hash = :key_hash
+      AND state = 'in_progress'
+      AND request_hash = :request_hash
+    """
+)
+
+
+def _safe_rollback(session: Any) -> None:
+    rollback = getattr(session, "rollback", None)
+    if callable(rollback):
+        try:
+            rollback()
+        except Exception:
+            pass
+
+
+def _safe_close(session: Any) -> None:
+    close = getattr(session, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            pass
+
+
+@contextmanager
+def _session_scope(session_factory: Any):
+    """Yield a SQLAlchemy session from a factory or an already-open session."""
+    if isinstance(session_factory, Session) or (
+        not callable(session_factory) and hasattr(session_factory, "execute")
+    ):
+        session = session_factory
+        try:
+            yield session
+        except Exception:
+            _safe_rollback(session)
+            raise
+        return
+
+    candidate = session_factory()
+    if not hasattr(candidate, "__enter__"):
+        try:
+            yield candidate
+        except Exception:
+            _safe_rollback(candidate)
+            raise
+        finally:
+            _safe_close(candidate)
+        return
+
+    with candidate as session:
+        try:
+            yield session
+        except Exception:
+            _safe_rollback(session)
+            raise
+
+
+def _pg_load_row(session_factory: Any, owner_hash: str, key_hash: str) -> Any:
+    with _session_scope(session_factory) as session:
+        result = session.execute(
+            _PG_PEEK_SQL,
+            {"owner_hash": owner_hash, "key_hash": key_hash},
+        )
+        return result.mappings().first()
+
+
+def _pg_claim(
+    session_factory: Any,
+    *,
+    owner_hash: str,
+    key_hash: str,
+    request_hash: str,
+    ttl_seconds: int,
+) -> bool:
+    with _session_scope(session_factory) as session:
+        result = session.execute(
+            _PG_CLAIM_SQL,
+            {
+                "owner_hash": owner_hash,
+                "key_hash": key_hash,
+                "request_hash": request_hash,
+                "ttl_seconds": int(ttl_seconds),
+            },
+        )
+        row = result.mappings().first()
+        session.commit()
+        return row is not None
+
+
+def _pg_complete(
+    session_factory: Any,
+    *,
+    owner_hash: str,
+    key_hash: str,
+    request_hash: str,
+    status_code: int,
+    body: dict[str, Any],
+    ttl_seconds: int,
+) -> None:
+    with _session_scope(session_factory) as session:
+        session.execute(
+            _PG_COMPLETE_SQL,
+            {
+                "owner_hash": owner_hash,
+                "key_hash": key_hash,
+                "request_hash": request_hash,
+                "status_code": int(status_code),
+                "body": json.dumps(body, default=str),
+                "ttl_seconds": int(ttl_seconds),
+            },
+        )
+        session.commit()
+
+
+def _pg_clear(
+    session_factory: Any,
+    *,
+    owner_hash: str,
+    key_hash: str,
+    request_hash: str,
+) -> None:
+    with _session_scope(session_factory) as session:
+        session.execute(
+            _PG_CLEAR_SQL,
+            {
+                "owner_hash": owner_hash,
+                "key_hash": key_hash,
+                "request_hash": request_hash,
+            },
+        )
+        session.commit()
+
+
+def _decode_body(value: Any) -> Any:
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8")
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except Exception:
+            return None
+    return value
+
+
+def _resolve_session_factory(scope: dict[str, Any]) -> Any:
+    app = scope.get("app")
+    state = getattr(app, "state", None)
+    override = getattr(state, "idempotency_session_factory", None)
+    if override is not None:
+        return override
+    try:
+        from app.core.database import SessionLocal
+
+        return SessionLocal
+    except Exception:
+        return None
+
+
 def owner_from_request(request: Request) -> str:
     """Owner namespace for idempotency keys.
 
@@ -148,19 +384,71 @@ async def _load_record(redis: Any, key: str) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+async def _peek_postgres(
+    session_factory: Any,
+    *,
+    owner: str,
+    idempotency_key: str,
+    request_hash: str,
+) -> IdempotencyRecord | None:
+    owner_hash = _owner_hash(owner)
+    key_hash = _key_hash(idempotency_key)
+    try:
+        row = await asyncio.to_thread(
+            _pg_load_row, session_factory, owner_hash, key_hash
+        )
+    except Exception:
+        logger.warning("Idempotency Postgres read failed (fail-open)", exc_info=True)
+        return None
+    if row is None:
+        return None
+    try:
+        if not isinstance(row, Mapping):
+            raise ValueError("Unexpected idempotency row")
+        existing_hash = row.get("request_hash")
+        state = row.get("state")
+        body = _decode_body(row.get("body"))
+        raw_status = row.get("status_code")
+        status_code = int(raw_status) if raw_status is not None else 200
+    except Exception:
+        logger.warning("Idempotency Postgres row invalid (fail-open)", exc_info=True)
+        return None
+    if existing_hash != request_hash:
+        raise _conflict(
+            "Idempotency-Key was already used with a different request body.",
+            "idempotency_key_conflict",
+        )
+    if state == STATE_COMPLETED and isinstance(body, dict):
+        return IdempotencyRecord(
+            state=STATE_COMPLETED,
+            request_hash=request_hash,
+            status_code=status_code,
+            body=body,
+        )
+    return IdempotencyRecord(state=STATE_IN_PROGRESS, request_hash=request_hash)
+
+
 async def peek_idempotent_request(
     redis_service: Any,
     *,
     owner: str,
     idempotency_key: str,
     request_hash: str,
+    session_factory: Any = None,
 ) -> IdempotencyRecord | None:
-    """Read existing record. No mutation. Fails open when Redis unavailable."""
+    """Read existing record. No mutation. Fails open when store unavailable."""
     if not config.IDEMPOTENCY_ENABLED:
         return None
     redis = getattr(redis_service, "redis", None) if redis_service is not None else None
     if redis is None:
-        return None
+        if session_factory is None:
+            return None
+        return await _peek_postgres(
+            session_factory,
+            owner=owner,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+        )
     key = _redis_key(owner, idempotency_key)
     try:
         existing = await _load_record(redis, key)
@@ -192,13 +480,30 @@ async def claim_idempotent_request(
     owner: str,
     idempotency_key: str,
     request_hash: str,
+    session_factory: Any = None,
 ) -> bool:
     """Claim the key for in-progress execution. Returns True if claimed."""
     if not config.IDEMPOTENCY_ENABLED:
         return False
     redis = getattr(redis_service, "redis", None) if redis_service is not None else None
     if redis is None:
-        return False
+        if session_factory is None:
+            return False
+        ttl = max(1, int(config.IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS))
+        try:
+            return await asyncio.to_thread(
+                _pg_claim,
+                session_factory,
+                owner_hash=_owner_hash(owner),
+                key_hash=_key_hash(idempotency_key),
+                request_hash=request_hash,
+                ttl_seconds=ttl,
+            )
+        except Exception:
+            logger.warning(
+                "Idempotency Postgres claim failed (fail-open)", exc_info=True
+            )
+            return False
     key = _redis_key(owner, idempotency_key)
     record = {"state": STATE_IN_PROGRESS, "request_hash": request_hash}
     try:
@@ -221,6 +526,7 @@ async def begin_idempotent_request(
     owner: str | None = None,
     idempotency_key: str,
     request_hash: str,
+    session_factory: Any = None,
 ) -> IdempotencyRecord | None:
     """Back-compat wrapper: peek then claim."""
     resolved_owner = owner or tenant_id or "anonymous"
@@ -229,6 +535,7 @@ async def begin_idempotent_request(
         owner=resolved_owner,
         idempotency_key=idempotency_key,
         request_hash=request_hash,
+        session_factory=session_factory,
     )
     if existing is not None:
         if existing.state == STATE_IN_PROGRESS:
@@ -242,6 +549,7 @@ async def begin_idempotent_request(
         owner=resolved_owner,
         idempotency_key=idempotency_key,
         request_hash=request_hash,
+        session_factory=session_factory,
     )
     if claimed:
         return None
@@ -250,6 +558,7 @@ async def begin_idempotent_request(
         owner=resolved_owner,
         idempotency_key=idempotency_key,
         request_hash=request_hash,
+        session_factory=session_factory,
     )
     if existing is None:
         return None
@@ -270,11 +579,30 @@ async def complete_idempotent_request(
     request_hash: str,
     status_code: int,
     body: dict[str, Any],
+    session_factory: Any = None,
 ) -> None:
-    redis = getattr(redis_service, "redis", None) if redis_service is not None else None
-    if redis is None or not config.IDEMPOTENCY_ENABLED:
+    if not config.IDEMPOTENCY_ENABLED:
         return
+    redis = getattr(redis_service, "redis", None) if redis_service is not None else None
     resolved_owner = owner or tenant_id or "anonymous"
+    if redis is None:
+        if session_factory is None:
+            return
+        ttl = max(1, int(config.IDEMPOTENCY_TTL_SECONDS))
+        try:
+            await asyncio.to_thread(
+                _pg_complete,
+                session_factory,
+                owner_hash=_owner_hash(resolved_owner),
+                key_hash=_key_hash(idempotency_key),
+                request_hash=request_hash,
+                status_code=int(status_code),
+                body=body,
+                ttl_seconds=ttl,
+            )
+        except Exception:
+            logger.warning("Idempotency Postgres store failed (ignored)", exc_info=True)
+        return
     key = _redis_key(resolved_owner, idempotency_key)
     record = {
         "state": STATE_COMPLETED,
@@ -299,12 +627,27 @@ async def clear_in_progress_idempotent_request(
     owner: str | None = None,
     idempotency_key: str,
     request_hash: str,
+    session_factory: Any = None,
 ) -> None:
     """Allow retry after a failed in-progress attempt."""
-    redis = getattr(redis_service, "redis", None) if redis_service is not None else None
-    if redis is None or not config.IDEMPOTENCY_ENABLED:
+    if not config.IDEMPOTENCY_ENABLED:
         return
+    redis = getattr(redis_service, "redis", None) if redis_service is not None else None
     resolved_owner = owner or tenant_id or "anonymous"
+    if redis is None:
+        if session_factory is None:
+            return
+        try:
+            await asyncio.to_thread(
+                _pg_clear,
+                session_factory,
+                owner_hash=_owner_hash(resolved_owner),
+                key_hash=_key_hash(idempotency_key),
+                request_hash=request_hash,
+            )
+        except Exception:
+            logger.warning("Idempotency Postgres clear failed (ignored)", exc_info=True)
+        return
     key = _redis_key(resolved_owner, idempotency_key)
     try:
         existing = await _load_record(redis, key)
@@ -475,6 +818,8 @@ class IdempotencyMiddleware:
         except Exception:
             redis_service = None
 
+        session_factory = _resolve_session_factory(scope)
+
         owner = owner_from_scope(scope)
         request_hash = build_request_hash_from_body_bytes(
             body, endpoint=path, owner=owner
@@ -486,6 +831,7 @@ class IdempotencyMiddleware:
                 owner=owner,
                 idempotency_key=idem_key,
                 request_hash=request_hash,
+                session_factory=session_factory,
             )
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, dict) else {}
@@ -517,12 +863,13 @@ class IdempotencyMiddleware:
             owner=owner,
             idempotency_key=idem_key,
             request_hash=request_hash,
+            session_factory=session_factory,
         )
-        if (
-            not claimed
-            and redis_service is not None
+        has_store = (
+            redis_service is not None
             and getattr(redis_service, "redis", None) is not None
-        ):
+        ) or session_factory is not None
+        if not claimed and has_store:
             # Race or existing record appeared after peek.
             try:
                 raced = await peek_idempotent_request(
@@ -530,6 +877,7 @@ class IdempotencyMiddleware:
                     owner=owner,
                     idempotency_key=idem_key,
                     request_hash=request_hash,
+                    session_factory=session_factory,
                 )
             except HTTPException as exc:
                 detail = exc.detail if isinstance(exc.detail, dict) else {}
@@ -586,6 +934,7 @@ class IdempotencyMiddleware:
                                     request_hash=request_hash,
                                     status_code=200,
                                     body=payload,
+                                    session_factory=session_factory,
                                 )
                         except Exception:
                             logger.warning(
@@ -597,6 +946,7 @@ class IdempotencyMiddleware:
                                 owner=owner,
                                 idempotency_key=idem_key,
                                 request_hash=request_hash,
+                                session_factory=session_factory,
                             )
                 elif claimed and status_code is not None and status_code >= 400:
                     # Let failed attempts retry.
@@ -605,6 +955,7 @@ class IdempotencyMiddleware:
                         owner=owner,
                         idempotency_key=idem_key,
                         request_hash=request_hash,
+                        session_factory=session_factory,
                     )
                 await send(message)
                 return
@@ -619,5 +970,6 @@ class IdempotencyMiddleware:
                     owner=owner,
                     idempotency_key=idem_key,
                     request_hash=request_hash,
+                    session_factory=session_factory,
                 )
             raise

@@ -78,10 +78,10 @@ function useIsCompactViewport(): boolean {
   );
 }
 
-function groupConversationsByDate(
+export function groupConversationsByDate(
   conversations: ConversationItem[],
   nowMs: number | null
-) {
+): { label: string; items: ConversationItem[] }[] {
   if (!nowMs) {
     return conversations.length > 0
       ? [{ label: 'Conversations', items: conversations }]

@@ -107,13 +107,8 @@ DEFAULT_ALLOWED_MODELS: dict[str, list[str]] = {
     # where prompt and completion pricing are both $0). Audio-output models and
     # the tool-only ScaleDown endpoint are intentionally excluded.
     "openrouter": [
-        "google/gemma-4-31b-it:free",
         "nvidia/nemotron-3.5-lightning:free",
-        "nvidia/nemotron-3.5-super-vl:free",
-        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "recursive/flint-v1.1:free",
         "~recursive/flint-latest:free",
-        "liquid/lfm-3-1.7b:free",
         "openrouter/free",
     ],
     "claude": list(_CLAUDE_MODELS),

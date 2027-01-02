@@ -59,7 +59,7 @@ This enables:
 
 ## 4. Connecting the FastAPI Gateway Backend
 
-Once your Echo Gate backend is deployed (see [`llm-only-free-tier.md`](./llm-only-free-tier.md) or Docker/Helm guides):
+Once your Echo Gate backend is deployed (see [`llm-only-free-tier.md`](./llm-only-free-tier.md), the side-by-side Render/Railway guide [`render-railway.md`](./render-railway.md), or Docker/Helm guides):
 
 1. Set **`NEXT_PUBLIC_API_BASE_URL`** in Vercel to your HTTPS gateway URL and redeploy `web/`.
 2. Set **`CORS_ORIGINS`** on the Echo Gate backend to include your Vercel origin(s), e.g.:
