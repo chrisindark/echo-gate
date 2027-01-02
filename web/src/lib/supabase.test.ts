@@ -3,7 +3,7 @@ import type { PublicEnv } from './env';
 
 async function loadSupabaseModule(
   publicEnv: PublicEnv,
-  createBrowserClient = vi.fn(),
+  createBrowserClient = vi.fn()
 ) {
   vi.resetModules();
   vi.doMock('./env', () => ({ publicEnv }));
@@ -23,7 +23,7 @@ describe('isSupabaseConfigured', () => {
   it('is true when URL and publishable key are non-empty after trimming', async () => {
     const { supabase } = await loadSupabaseModule({
       NEXT_PUBLIC_SUPABASE_URL: '  https://xyz.supabase.co  ',
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '  sb_publishable_123  ',
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '  sb_publishable_test  ',
     });
 
     expect(supabase.isSupabaseConfigured).toBe(true);
@@ -32,17 +32,14 @@ describe('isSupabaseConfigured', () => {
   it.each([
     [
       'URL is missing',
-      { NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_123' },
+      { NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' },
     ],
-    [
-      'key is missing',
-      { NEXT_PUBLIC_SUPABASE_URL: 'https://xyz.supabase.co' },
-    ],
+    ['key is missing', { NEXT_PUBLIC_SUPABASE_URL: 'https://xyz.supabase.co' }],
     [
       'URL is blank',
       {
         NEXT_PUBLIC_SUPABASE_URL: '   ',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_123',
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
       },
     ],
     [
@@ -117,9 +114,9 @@ describe('getSupabaseClient', () => {
     const { supabase } = await loadSupabaseModule(
       {
         NEXT_PUBLIC_SUPABASE_URL: '  https://xyz.supabase.co  ',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '  sb_publishable_123  ',
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '  sb_publishable_test  ',
       },
-      createBrowserClient,
+      createBrowserClient
     );
 
     const first = supabase.getSupabaseClient();
@@ -132,7 +129,7 @@ describe('getSupabaseClient', () => {
     expect(createBrowserClient).toHaveBeenCalledTimes(1);
     expect(createBrowserClient).toHaveBeenCalledWith(
       'https://xyz.supabase.co',
-      'sb_publishable_123',
+      'sb_publishable_test'
     );
   });
 });
